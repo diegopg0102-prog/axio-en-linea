@@ -4,12 +4,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="AXIO">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="robots" content="noindex,nofollow">
 
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>AXIO · Dashboard de Cartera</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -469,6 +469,40 @@
   }
   /* ---- Print ---- */
   @media print { .header, .tabs, .actions, .table-controls { display: none !important; } }
+</style>
+<style id="axio-ipad">
+/* Ajustes para iPad / pantallas táctiles */
+html{-webkit-text-size-adjust:100%}
+body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+@media (hover:none) and (pointer:coarse), (max-width:1200px){
+  .header{position:relative;padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top))}
+  .logo{width:44px;height:44px;font-size:18px}
+  .tabs{position:sticky;top:0;padding:0 8px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;max-width:none}
+  .tab{padding:13px 14px;font-size:14px;min-height:46px;display:flex;align-items:center}
+  .content{padding:16px;max-width:none}
+  .kpi-grid{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+  .kpi-value{font-size:24px}
+  .charts-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+  .chart-container{height:260px}
+  .table-card,.amort-table-wrapper{overflow:visible}
+  .table-wrapper{max-height:none!important;overflow-x:auto;overflow-y:visible!important;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;border-radius:0 0 12px 12px}
+  .table-header{position:static}
+  thead{position:static}
+  .table-controls input,.table-controls select{min-width:0;flex:1 1 160px}
+  input,select,textarea{font-size:16px!important}
+  button,.btn,.row-action{min-height:40px}
+  .kpi-card:hover{transform:none}
+  tbody tr:hover{background:inherit}
+  .modal-overlay{align-items:flex-start;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:max(16px,env(safe-area-inset-top)) 12px 24px}
+  .modal-card{max-height:none;overflow:visible}
+  .axio-toast{right:12px;left:12px;max-width:none;bottom:max(12px,env(safe-area-inset-bottom))}
+}
+@media (max-width:1024px){
+  .calc-grid,.summary-grid{grid-template-columns:1fr}
+  .header-inner{flex-direction:column;align-items:flex-start}
+  .header-meta{text-align:left}
+}
+@media (max-width:700px){ .form-row{grid-template-columns:1fr} }
 </style>
 </head>
 <body>

@@ -2591,6 +2591,8 @@ function frecuenciaPlural(f) {
 function _r2(n) { return Math.round((n || 0) * 100) / 100; }
 function _fechaRef(fechaRef) { const d = fechaRef ? parseFechaLocal(fechaRef) : new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 function _difDias(a, b) { return Math.round((b - a) / 86400000); }
+function _fechaCongelada(c) { return c ? (c.cerrado_en || (c.pausado ? c.pausado_desde : null)) || undefined : undefined; }
+function _finalizado(c) { return !!c && (c.estado === 'Liquidado' || c.estado === 'Cerrado'); }
 function pagosVigentes() { return (typeof PAGOS !== 'undefined' ? PAGOS : []).filter(p => !p.cancelado); }
 function _pagosDeCredito(num) { return pagosVigentes().filter(p => p.num_credito === num); }
 // Parte de un pago que se aplica a las cuotas del plan (excluye moratorios y su IVA)
@@ -2605,10 +2607,12 @@ const fmtFechaLarga = d => { if(!d) return ""; const dt = (typeof d==='string')?
 function calcularKPIs() {
   // Solo considera créditos marcados como ACTIVOS en la cartera
   const cs = CARTERA.filter(c => c.activo !== false);
-  const activos = cs.filter(c => c.estado !== "Liquidado");
-  const vigentes = cs.filter(c => c.estado === "Vigente");
-  const vencidos = cs.filter(c => c.estado === "Vencido");
-  const castigados = cs.filter(c => c.estado === "Castigado");
+  const activos = cs.filter(c => !_finalizado(c));
+  // Un crédito pausado se clasifica por sus días de atraso congelados (el saldo sigue en cartera)
+  const _est = c => c.estado === 'Pausado' ? ((c.dias_atraso || 0) > 180 ? 'Castigado' : (c.dias_atraso || 0) >= 90 ? 'Vencido' : 'Vigente') : c.estado;
+  const vigentes = cs.filter(c => _est(c) === "Vigente");
+  const vencidos = cs.filter(c => _est(c) === "Vencido");
+  const castigados = cs.filter(c => _est(c) === "Castigado");
   const liquidados = cs.filter(c => c.estado === "Liquidado");
 
   const sumBy = (arr, k) => arr.reduce((s,x)=>s+(x[k]||0), 0);
@@ -2628,8 +2632,8 @@ function calcularKPIs() {
   }, 0);
 
   // Morosidad
-  const saldoVigenteOK    = activos.filter(c => c.estado==="Vigente" && c.dias_atraso === 0).reduce((s,c)=>s+c.saldo_insoluto,0);
-  const saldoEnRiesgo     = activos.filter(c => c.estado==="Vigente" && c.dias_atraso >= 1 && c.dias_atraso < 90).reduce((s,c)=>s+c.saldo_insoluto,0);
+  const saldoVigenteOK    = activos.filter(c => _est(c)==="Vigente" && c.dias_atraso === 0).reduce((s,c)=>s+c.saldo_insoluto,0);
+  const saldoEnRiesgo     = activos.filter(c => _est(c)==="Vigente" && c.dias_atraso >= 1 && c.dias_atraso < 90).reduce((s,c)=>s+c.saldo_insoluto,0);
   const saldoVencido      = sumBy(vencidos, "saldo_insoluto") + sumBy(castigados, "saldo_insoluto");
   const imor              = saldoTotal > 0 ? saldoVencido / saldoTotal : 0;
   const conAtraso         = activos.filter(c => c.dias_atraso > 0);
@@ -2739,7 +2743,7 @@ function renderCharts() {
     { label: "180+ días", min: 181, max: 9999, color: '#424242' },
   ];
   const bucketData = buckets.map(b => {
-    const list = activos.filter(c => c.estado !== "Liquidado" && c.dias_atraso >= b.min && c.dias_atraso <= b.max);
+    const list = activos.filter(c => !_finalizado(c) && c.dias_atraso >= b.min && c.dias_atraso <= b.max);
     return { label: b.label, color: b.color, n: list.length, saldo: list.reduce((s,c)=>s+c.saldo_insoluto, 0) };
   });
 
@@ -2763,7 +2767,10 @@ function renderCharts() {
   const estados = [
     { label: 'Vigente', color: COLORES.verde, n: activos.filter(c=>c.estado==='Vigente').length },
     { label: 'Vencido', color: COLORES.rojo, n: activos.filter(c=>c.estado==='Vencido').length },
-    { label: 'Liquidado', color: '#0C5460', n: activos.filter(c=>c.estado==='Liquidado').length },
+    { label: 'Pausado', color: '#D97706', n: activos.filter(c=>c.estado==='Pausado').length },
+    { label: 'Cerrado', color: '#64748B', n: activos.filter(c=>c.estado==='Cerrado').length },
+    { label: 'Reestructurado', color: '#7C3AED', n: activos.filter(c=>c.estado==='Liquidado' && c.credito_reestructura).length },
+    { label: 'Liquidado', color: '#0C5460', n: activos.filter(c=>c.estado==='Liquidado' && !c.credito_reestructura).length },
     { label: 'Castigado', color: '#424242', n: activos.filter(c=>c.estado==='Castigado').length },
   ].filter(e => e.n > 0);
 
@@ -2828,7 +2835,7 @@ function renderCharts() {
   });
 
   // Top 10
-  const top10 = [...activos].filter(c=>c.estado!=='Liquidado').sort((a,b)=>b.saldo_insoluto-a.saldo_insoluto).slice(0,10);
+  const top10 = [...activos].filter(c=>!_finalizado(c)).sort((a,b)=>b.saldo_insoluto-a.saldo_insoluto).slice(0,10);
   if (top10.length > 0) {
     CHARTS.top10 = new Chart(document.getElementById('chartTop10'), {
       type: 'bar',
@@ -2856,6 +2863,8 @@ function badgeEstado(c) {
     return '<span class="badge badge-vencido">Mora ' + c.dias_atraso + 'd</span>';
   }
   if (c.estado === 'Vencido')   return '<span class="badge badge-vencido">Vencido · ' + c.dias_atraso + 'd</span>';
+  if (c.estado === 'Pausado') return '<span class="badge badge-riesgo" title="Pausado desde ' + (c.pausado_desde || '') + (c.pausa_motivo ? ': ' + c.pausa_motivo : '') + '. Mora y atraso congelados.">⏸ Pausado</span>';
+  if (c.estado === 'Cerrado') return '<span class="badge badge-liquidado" title="Cerrado el ' + (c.cerrado_en || '') + (c.cierre_motivo ? ': ' + c.cierre_motivo : '') + '. Pagos conservados en contabilidad.">🔒 Cerrado</span>';
   if (c.estado === 'Liquidado' && c.credito_reestructura) return '<span class="badge badge-liquidado" title="Saldo trasladado a ' + c.credito_reestructura + '">🔄 Reestructurado → ' + c.credito_reestructura + '</span>';
   if (c.estado === 'Liquidado') return '<span class="badge badge-liquidado">Liquidado</span>';
   if (c.estado === 'Castigado') return '<span class="badge badge-castigado">Castigado</span>';
@@ -2964,7 +2973,7 @@ function renderTabla() {
   // Resumen y meta
   const totalActivos = CARTERA.filter(c => c.activo !== false).length;
   const totalInactivos = CARTERA.length - totalActivos;
-  const saldoActivo = CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').reduce((s,c)=>s+c.saldo_insoluto,0);
+  const saldoActivo = CARTERA.filter(c => c.activo !== false && !_finalizado(c)).reduce((s,c)=>s+c.saldo_insoluto,0);
   document.getElementById('filtroResumen').textContent = `Mostrando ${filtered.length} de ${CARTERA.length} créditos`;
   document.getElementById('totalesFiltro').innerHTML = `<strong>Saldo (filtrado): ${fmt$(filtered.reduce((s,c)=>s+c.saldo_insoluto,0))}</strong>`;
   document.getElementById('metaCartera').textContent = `${totalActivos} activos · ${totalInactivos} inactivos · Saldo activo ${fmt$(saldoActivo)}`;
@@ -3470,9 +3479,9 @@ function exportarDashboardExcel() {
     ['91 - 180 días', 91, 180],
     ['Más de 180 días', 181, 99999],
   ];
-  const totalActivo = cartActivos.filter(c => c.estado !== 'Liquidado').reduce((s,c)=>s+c.saldo_insoluto,0);
+  const totalActivo = cartActivos.filter(c => !_finalizado(c)).reduce((s,c)=>s+c.saldo_insoluto,0);
   buckets.forEach(([label, min, max]) => {
-    const list = cartActivos.filter(c => c.estado !== 'Liquidado' && c.dias_atraso >= min && c.dias_atraso <= max);
+    const list = cartActivos.filter(c => !_finalizado(c) && c.dias_atraso >= min && c.dias_atraso <= max);
     const saldo = list.reduce((s,c)=>s+c.saldo_insoluto,0);
     bucketRows.push([label, list.length, saldo, totalActivo > 0 ? saldo/totalActivo : 0]);
   });
@@ -3646,9 +3655,9 @@ function exportarDashboardPDF() {
     {label: '91 - 180 días', min: 91, max: 180},
     {label: 'Más de 180 días', min: 181, max: 99999},
   ];
-  const totalActivo = cartActivos.filter(c => c.estado !== 'Liquidado').reduce((s,c)=>s+c.saldo_insoluto,0);
+  const totalActivo = cartActivos.filter(c => !_finalizado(c)).reduce((s,c)=>s+c.saldo_insoluto,0);
   const bucketRows = bucketsList.map(b => {
-    const list = cartActivos.filter(c => c.estado !== 'Liquidado' && c.dias_atraso >= b.min && c.dias_atraso <= b.max);
+    const list = cartActivos.filter(c => !_finalizado(c) && c.dias_atraso >= b.min && c.dias_atraso <= b.max);
     const saldo = list.reduce((s,c)=>s+c.saldo_insoluto,0);
     return [b.label, String(list.length), fmt$(saldo), totalActivo > 0 ? ((saldo/totalActivo)*100).toFixed(1)+'%' : '0%'];
   });
@@ -3806,7 +3815,7 @@ function recalcularCreditoDesdeAbonos(c, opts) {
     return c;
   }
   delete c.alerta_pagos_faltantes;
-  const an = analizarCredito(c);
+  const an = analizarCredito(c, _fechaCongelada(c));
   const esq = an.esquema;
   const prev = esq.slice(0, Math.min(c.pagos_iniciales, esq.length));
   const sum = (arr, k) => arr.reduce((s, x) => s + (parseFloat(x[k]) || 0), 0);
@@ -3834,7 +3843,9 @@ function recalcularCreditoDesdeAbonos(c, opts) {
   if (c.saldo_insoluto <= 0.01 && (c.monto_otorgado || 0) > 0) {
     c.estado = 'Liquidado'; c.dias_atraso = 0; c.saldo_insoluto = 0; c.interes_moratorio_acumulado = 0;
     c.saldo_vencido = 0; c.proxima_fecha_pago = null; c.proxima_cuota = 0;
-  } else if ((c.dias_atraso || 0) > 180) c.estado = 'Castigado';
+  } else if (c.cerrado_en) c.estado = 'Cerrado';
+  else if (c.pausado) c.estado = 'Pausado';
+  else if ((c.dias_atraso || 0) > 180) c.estado = 'Castigado';
   else if ((c.dias_atraso || 0) >= 90) c.estado = 'Vencido';
   else c.estado = 'Vigente';
   return c;
@@ -4173,7 +4184,7 @@ function generarPagosAlCorriente(c, fechaHoy) {
 function ponerCarteraAlCorriente() {
   if (!axioRequiere('capturar', 'Registrar pagos')) { return; }
   const hoy = new Date();
-  const candidatos = CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado');
+  const candidatos = CARTERA.filter(c => c.activo !== false && !_finalizado(c) && !c.pausado);
   if (candidatos.length === 0) { alert('No hay créditos activos pendientes de liquidar.'); return; }
   if (!confirm(`Esto revisará los ${candidatos.length} créditos activos y registrará automáticamente los pagos programados que falten hasta hoy (${fmtFecha(hoy)}), dejándolos al corriente.\n\nLos créditos que ya están al día no se modifican. ¿Continuar?`)) return;
 
@@ -4259,7 +4270,7 @@ function renderPagosRapidos() {
   if (!body) return;
   const filtro = (document.getElementById('filtroPagosRapidos')?.value || '').trim().toLowerCase();
   const lista = CARTERA
-    .filter(c => c.activo !== false && c.estado !== 'Liquidado')
+    .filter(c => c.activo !== false && !_finalizado(c))
     .filter(c => !filtro || c.num_credito.toLowerCase().includes(filtro) || (c.nombre_cliente || '').toLowerCase().includes(filtro))
     .sort((a, b) => a.num_credito.localeCompare(b.num_credito));
 
@@ -4601,7 +4612,7 @@ function calcularPagosPendientesA(fechaCal) {
   // próxima cuota. Así el Calendario cuadra con "Cuotas vencidas por cobrar" y "Cobranza programada".
   const ref = parseFechaLocal(fechaCal);
   const pendientes = [];
-  CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').forEach(c => {
+  CARTERA.filter(c => c.activo !== false && !_finalizado(c)).forEach(c => {
     const an = analizarCredito(c);
     const noPagadas = an.esquema.filter(p => p.estado !== 'Pagado');
     if (!noPagadas.length) return;
@@ -7921,7 +7932,7 @@ function renderPagosProgramados() {
   const filtro = document.getElementById('programadosFiltro')?.value || 'semana';
   const hoy = new Date(); hoy.setHours(0,0,0,0);
   const items = [];
-  CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').forEach(c => {
+  CARTERA.filter(c => c.activo !== false && !_finalizado(c)).forEach(c => {
     const an = analizarCredito(c);
     if (!an.proximaPendiente) return;
     const fp = new Date(an.proximaPendiente.fecha_programada + 'T00:00:00');
@@ -8159,7 +8170,7 @@ function renderAgingBuckets() {
     cont.innerHTML = '<div style="color:#888;">Sin datos disponibles.</div>';
     return;
   }
-  CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').forEach(c => {
+  CARTERA.filter(c => c.activo !== false && !_finalizado(c)).forEach(c => {
     try {
       const an = analizarCredito(c);
       const allPend = an.esquema.filter(p => p.estado !== 'Pagado');
@@ -8220,7 +8231,7 @@ function renderAlertasCobranza() {
   }
   let hoy = 0, ma_2_7 = 0, vencidos = 0, criticos = 0;
   let montoHoy = 0, montoVenc = 0;
-  CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').forEach(c => {
+  CARTERA.filter(c => c.activo !== false && !_finalizado(c)).forEach(c => {
     try {
       const an = analizarCredito(c);
       an.esquema.filter(p => p.estado !== 'Pagado').forEach(p => {
@@ -8687,7 +8698,7 @@ function renderResumenCapital() {
   if (!cont || typeof CARTERA === 'undefined' || typeof kpiCard !== 'function') return;
   // Misma base que el Balance General: créditos activos (otorgados)
   var base = creditosBase();
-  var vivos = base.filter(function(c) { return c.estado !== 'Liquidado'; });
+  var vivos = base.filter(function(c) { return !_finalizado(c); });
   var liquidados = base.filter(function(c) { return c.estado === 'Liquidado'; });
   var sum = function(arr, k) { return arr.reduce(function(s,c){ return s + (c[k]||0); }, 0); };
   var capitalColocadoTotal = sum(base, 'monto_otorgado');
@@ -8712,7 +8723,7 @@ function renderCarteraEsperada() {
   if (!cont || typeof CARTERA === 'undefined' || typeof kpiCard !== 'function' || typeof analizarCredito !== 'function') return;
   var totalEsperado = 0, yaPagado = 0, faltaPorCobrar = 0;
   var totalCapEsperado = 0, totalIntEsperado = 0, totalIvaEsperado = 0;
-  CARTERA.filter(function(c){ return c.activo !== false && c.estado !== 'Liquidado'; }).forEach(function(c){
+  CARTERA.filter(function(c){ return c.activo !== false && !_finalizado(c); }).forEach(function(c){
     try {
       var an = analizarCredito(c);
       an.esquema.forEach(function(p){
@@ -8727,7 +8738,7 @@ function renderCarteraEsperada() {
   faltaPorCobrar = totalEsperado - yaPagado;
   var pctCobrado = totalEsperado > 0 ? (yaPagado / totalEsperado * 100) : 0;
   // Mora devengada total pendiente
-  var moraDevengadaPendiente = CARTERA.filter(function(c){return c.activo!==false && c.estado!=='Liquidado';})
+  var moraDevengadaPendiente = CARTERA.filter(function(c){return c.activo!==false && !_finalizado(c);})
     .reduce(function(s,c){ return s + (c.interes_moratorio_acumulado||0); }, 0);
   var fmt = function(n) { return '$'+(n||0).toLocaleString('es-MX',{maximumFractionDigits:0}); };
   cont.innerHTML = [
@@ -8746,7 +8757,7 @@ function renderCarteraEsperada() {
 function renderSpreadFinanciero() {
   var cont = document.getElementById('spreadFinanciero');
   if (!cont || typeof CARTERA === 'undefined') return;
-  var activos = CARTERA.filter(function(c){ return c.activo !== false && c.estado !== 'Liquidado'; });
+  var activos = CARTERA.filter(function(c){ return c.activo !== false && !_finalizado(c); });
   var saldoTotalActivo = activos.reduce(function(s,c){return s+(c.saldo_insoluto||0);},0);
   // Tasa activa promedio ponderada
   var tasaActivaPond = saldoTotalActivo > 0
@@ -8801,7 +8812,7 @@ function renderProyeccionFlujo() {
   var horizontes = [30, 60, 90];
   var ingresosProy = {30:0, 60:0, 90:0};
   // Ingresos esperados (de cuotas pendientes en cada ventana)
-  CARTERA.filter(function(c){return c.activo!==false && c.estado!=='Liquidado';}).forEach(function(c){
+  CARTERA.filter(function(c){return c.activo!==false && !_finalizado(c);}).forEach(function(c){
     try {
       var an = analizarCredito(c);
       an.esquema.filter(function(p){return p.estado!=='Pagado';}).forEach(function(p){
@@ -9015,7 +9026,7 @@ function ejecutarAuditoria() {
     const esq = generarEsquemaCredito(c);
     if (!esq.length) return;
     // Método de cálculo vs cuota registrada (cuando no hay tabla firmada guardada)
-    if (c.estado !== 'Liquidado' && !_tablaGuardadaValida(c) && (parseFloat(c.cuota) || 0) > 0) {
+    if (!_finalizado(c) && !_tablaGuardadaValida(c) && (parseFloat(c.cuota) || 0) > 0) {
       const met = c.metodo || 'saldos';
       const cuadra = metodoQueCuadraConCuota(c);
       const nombres = { saldos: 'saldos insolutos', addon: 'add-on (interés global)', bullet: 'bullet (solo intereses)' };
@@ -9056,7 +9067,7 @@ function ejecutarAuditoria() {
       vistos[k] = p.id_pago;
       capPag += +p.capital || 0;
     });
-    const difDist = (pagos.length && c.estado !== 'Liquidado') ? diferenciasDistribucion(c) : [];
+    const difDist = (pagos.length && !_finalizado(c)) ? diferenciasDistribucion(c) : [];
     if (difDist.length && metodoInconsistente(c)) add('aviso', n, 'Pagos', 'La distribución capital/interés de sus pagos se revisará después de corregir el método de cálculo.');
     else if (difDist.length) {
       const capReg = difDist.reduce((t, d) => t + (+d.pago.capital || 0), 0), capTab = difDist.reduce((t, d) => t + d.capital, 0);
@@ -9071,12 +9082,12 @@ function ejecutarAuditoria() {
     if (capTotal - c.monto_otorgado > 0.05) add('aviso', n, 'Saldos', `Capital pagado (${fmt$2(capTotal)}) mayor al monto otorgado: saldo a favor del cliente de ${fmt$2(capTotal - c.monto_otorgado)}.`);
     if (sinPagos) return;   // sin pagos cargados no se pueden verificar saldos ni estados
     // --- Saldos y estados (recalculados vs guardados)
-    const an = analizarCredito(c);
+    const an = analizarCredito(c, _fechaCongelada(c));
     const saldoEsp = _r2(Math.max(c.monto_otorgado - capTotal, 0));
     if (Math.abs((c.saldo_insoluto || 0) - (c.estado === 'Liquidado' ? 0 : saldoEsp)) > 0.011) add('error', n, 'Saldos', `Saldo insoluto ${fmt$2(c.saldo_insoluto)} ≠ monto − capital pagado (${fmt$2(saldoEsp)}).`);
-    if (c.estado !== 'Liquidado' && c.pagos_realizados !== an.periodosPagados) add('error', n, 'Saldos', `Pagos realizados ${c.pagos_realizados} ≠ cuotas cubiertas según calendario (${an.periodosPagados}).`);
-    if (c.estado !== 'Liquidado' && (c.dias_atraso || 0) !== an.diasAtraso) add('error', n, 'Saldos', `Días de atraso ${c.dias_atraso} ≠ calendario (${an.diasAtraso}).`);
-    const estEsp = saldoEsp <= 0.01 ? 'Liquidado' : (an.diasAtraso > 180 ? 'Castigado' : (an.diasAtraso >= 90 ? 'Vencido' : 'Vigente'));
+    if (!_finalizado(c) && c.pagos_realizados !== an.periodosPagados) add('error', n, 'Saldos', `Pagos realizados ${c.pagos_realizados} ≠ cuotas cubiertas según calendario (${an.periodosPagados}).`);
+    if (!_finalizado(c) && (c.dias_atraso || 0) !== an.diasAtraso) add('error', n, 'Saldos', `Días de atraso ${c.dias_atraso} ≠ calendario (${an.diasAtraso}).`);
+    const estEsp = saldoEsp <= 0.01 ? 'Liquidado' : c.cerrado_en ? 'Cerrado' : c.pausado ? 'Pausado' : (an.diasAtraso > 180 ? 'Castigado' : (an.diasAtraso >= 90 ? 'Vencido' : 'Vigente'));
     if (c.estado !== estEsp) add('error', n, 'Saldos', `Estado "${c.estado}" no corresponde (esperado "${estEsp}").`);
     if (c.estado === 'Liquidado' && pagos.length && !c.credito_reestructura) {
       // Liquidación anticipada: solo es exigible el interés de cuotas vencidas hasta la fecha del último pago
@@ -9085,8 +9096,8 @@ function ejecutarAuditoria() {
       if (intNoCobrado > 1) add('aviso', n, 'Saldos', `Liquidado por capital el ${ultimo}, pero quedaron ${fmt$2(intNoCobrado)} de interés ordinario de cuotas ya vencidas sin cobrar (descuento o condonación no documentada).`);
     }
     if (c.estado === 'Liquidado' && !c.credito_reestructura && (c.mora_devengada || 0) - (c.mora_pagada || 0) - (c.mora_condonada || 0) > 1) add('aviso', n, 'Saldos', `Liquidado con ${fmt$2((c.mora_devengada || 0) - (c.mora_pagada || 0) - (c.mora_condonada || 0))} de interés moratorio devengado no cobrado.`);
-    if (activo && c.estado !== 'Liquidado' && an.proximaPendiente && c.proxima_fecha_pago !== an.proximaPendiente.fecha_programada) add('error', n, 'Calendario', `Próxima fecha guardada ${c.proxima_fecha_pago} ≠ calendario ${an.proximaPendiente.fecha_programada}.`);
-    if (activo && an.diasAtraso >= 30 && c.estado !== 'Liquidado') add('info', n, 'Cobranza', `${an.diasAtraso} días de atraso, ${an.vencidas.length} cuota(s) vencida(s) por ${fmt$2(an.saldoVencido)} + moratorios ${fmt$2(c.interes_moratorio_acumulado || 0)}.`);
+    if (activo && !_finalizado(c) && an.proximaPendiente && c.proxima_fecha_pago !== an.proximaPendiente.fecha_programada) add('error', n, 'Calendario', `Próxima fecha guardada ${c.proxima_fecha_pago} ≠ calendario ${an.proximaPendiente.fecha_programada}.`);
+    if (activo && an.diasAtraso >= 30 && !_finalizado(c)) add('info', n, 'Cobranza', `${an.diasAtraso} días de atraso, ${an.vencidas.length} cuota(s) vencida(s) por ${fmt$2(an.saldoVencido)} + moratorios ${fmt$2(c.interes_moratorio_acumulado || 0)}.`);
   });
 
   // --- Conciliación bancaria
@@ -9118,7 +9129,7 @@ function ejecutarAuditoria() {
 
   // --- Cuadratura entre pestañas
   const K = calcularKPIs();
-  const base = creditosBase().filter(c => c.estado !== 'Liquidado');
+  const base = creditosBase().filter(c => !_finalizado(c));
   const sumSaldo = _r2(base.reduce((s, c) => s + (c.saldo_insoluto || 0), 0));
   if (Math.abs(K.saldoTotal - sumSaldo) > 0.01) add('error', null, 'Cuadratura', `Saldo total del Dashboard ${fmt$2(K.saldoTotal)} ≠ suma de saldos de la Cartera ${fmt$2(sumSaldo)}.`);
   const sumaBuckets = K.saldoVigenteOK + K.saldoEnRiesgo + K.saldoVencido;
@@ -9216,7 +9227,7 @@ function calcularBalanceGeneral() {
   base.forEach(c => {
     const bruto = (c.monto_otorgado || 0) - (capPorCred[c.num_credito] || 0);   // monto − capital cobrado
     if (bruto < 0) { saldosAFavor += -bruto; return; }
-    if (c.estado === 'Liquidado') residuosLiquidados += bruto;
+    if (_finalizado(c)) residuosLiquidados += bruto;
     else if (c.estado === 'Vencido') carteraVencida += bruto;
     else if (c.estado === 'Castigado') carteraCastigada += bruto;
     else if (c.estado === 'Reestructurado') carteraReestructurada += bruto;
@@ -9292,7 +9303,7 @@ function metodoInconsistente(c) {
 }
 function puedeReclasificar(c) {
   // No se ajustan créditos liquidados (liquidación anticipada) ni créditos con el método de cálculo mal capturado
-  return c.estado !== 'Liquidado' && !metodoInconsistente(c);
+  return !_finalizado(c) && !metodoInconsistente(c);
 }
 function diferenciasDistribucion(c) {
   return distribucionSegunTabla(c).filter(d =>
@@ -9517,14 +9528,73 @@ function aplicarBloqueoCondiciones(c) {
   CAMPOS_CONDICION.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = bloquear; });
   const av = document.getElementById('m_bloqueoAviso');
   if (!av) return;
-  av.innerHTML = !bloquear ? '' : `
+  const _ciclo = panelCicloVida(c);
+  av.innerHTML = (!bloquear ? '' : `
     <div style="background:#FFF7ED; border:1px solid #FDBA74; border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:12.5px; color:#7C2D12; line-height:1.5;">
       🔒 <strong>Condiciones bloqueadas:</strong> este crédito ya tiene pagos. Para cambiar tasa, plazo, monto, método o fechas usa una <strong>reestructura</strong> (genera un crédito nuevo por el adeudo y conserva el historial).
       <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
         <button type="button" class="btn btn-primary solo-admin" style="padding:6px 12px; font-size:12px;" onclick="abrirReestructura('${c.num_credito.replace(/'/g, "\\'")}')">🔄 Reestructurar crédito</button>
         <button type="button" class="btn btn-secondary solo-admin" style="padding:6px 12px; font-size:12px;" onclick="desbloquearCondiciones()">🔓 Corregir error de captura</button>
       </div>
-    </div>`;
+    </div>`) + _ciclo;
+}
+function _cadenaCredito(c) {
+  const raiz = c.reestructura_raiz || c.num_credito;
+  return CARTERA.filter(x => (x.reestructura_raiz || x.num_credito) === raiz).sort((a, b) => (a.reestructura_n || 0) - (b.reestructura_n || 0));
+}
+function panelCicloVida(c) {
+  if (!c) return '';
+  const q = c.num_credito.replace(/'/g, "\\'");
+  const cad = _cadenaCredito(c);
+  let h = '<div style="background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:12.5px; line-height:1.5;"><strong>🧭 Ciclo de vida</strong> · Estado: ' + badgeEstado(c);
+  if (c.estado !== 'Liquidado' || !c.credito_reestructura) {
+    h += '<div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">';
+    if (c.cerrado_en) h += '<button type="button" class="btn btn-secondary solo-admin" style="padding:6px 12px;font-size:12px;" onclick="reabrirCredito(\'' + q + '\')">🔓 Reabrir crédito</button>';
+    else if (c.pausado) h += '<button type="button" class="btn btn-primary solo-admin" style="padding:6px 12px;font-size:12px;" onclick="reanudarCredito(\'' + q + '\')">▶ Reanudar</button>';
+    else if (c.estado !== 'Liquidado') h += '<button type="button" class="btn btn-secondary solo-admin" style="padding:6px 12px;font-size:12px;" onclick="pausarCredito(\'' + q + '\')">⏸ Pausar (congela mora)</button>';
+    if (!c.cerrado_en && c.estado !== 'Liquidado') h += '<button type="button" class="btn btn-secondary solo-admin" style="padding:6px 12px;font-size:12px;" onclick="cerrarCreditoContable(\'' + q + '\')">🔒 Cerrar sin liquidar</button>';
+    h += '</div>';
+  }
+  if (cad.length > 1) {
+    h += '<div style="margin-top:10px;"><strong>Historial de reestructuras</strong><table style="width:100%; font-size:12px; margin-top:4px;"><tr><th align="left">#</th><th align="left">Crédito</th><th align="right">Monto</th><th align="right">Abonado (efectivo)</th><th align="right">Saldo</th><th align="left">Estado</th></tr>';
+    cad.forEach(x => {
+      const ab = _pagosDeCredito(x.num_credito).filter(p => !p.no_efectivo).reduce((t, p) => t + (parseFloat(p.pago_total) || 0), 0);
+      h += '<tr' + (x.num_credito === c.num_credito ? ' style="background:#E0F2FE;"' : '') + '><td>' + (x.reestructura_n ? 'R' + x.reestructura_n : 'Original') + '</td><td>' + x.num_credito + '</td><td align="right">' + fmt$2(x.monto_otorgado) + '</td><td align="right">' + fmt$2(ab) + '</td><td align="right">' + fmt$2(x.saldo_insoluto) + '</td><td>' + badgeEstado(x) + '</td></tr>';
+    });
+    h += '</table></div>';
+  }
+  return h + '</div>';
+}
+function _cambioCiclo(num, campos, tipoBit, desc, res, pidMotivo) {
+  const c = CARTERA.find(x => x.num_credito === num); if (!c) return;
+  Object.assign(c, campos);
+  recalcularCreditoDesdeAbonos(c, { forzar: true });
+  guardarCartera();
+  if (typeof bitacoraAuto === 'function') bitacoraAuto(num, tipoBit, desc, res);
+  if (document.getElementById('modalCredito').classList.contains('show')) cerrarModal();
+  refreshAll();
+}
+function pausarCredito(num) {
+  if (!axioRequiere('borrar', 'Pausar un crédito')) return;
+  const m = prompt('Pausar ' + num + '.\n\nSe congelan la mora y los días de atraso a hoy. Los pagos ya registrados se conservan en la contabilidad y el saldo sigue en cartera.\n\nMotivo:', ''); if (m === null) return;
+  if (!m.trim()) { alert('Captura el motivo.'); return; }
+  _cambioCiclo(num, { pausado: true, pausado_desde: hoyISO(), pausa_motivo: m.trim() }, 'Pausa', 'Crédito pausado. Mora y atraso congelados al ' + hoyISO() + '. Motivo: ' + m.trim(), 'Pausado');
+}
+function reanudarCredito(num) {
+  if (!axioRequiere('borrar', 'Reanudar un crédito')) return;
+  if (!confirm('¿Reanudar ' + num + '? La mora y el atraso volverán a calcularse a la fecha actual.')) return;
+  _cambioCiclo(num, { pausado: false, pausado_hasta: hoyISO() }, 'Reanudación', 'Crédito reanudado el ' + hoyISO() + '.', 'Vigente');
+}
+function cerrarCreditoContable(num) {
+  if (!axioRequiere('borrar', 'Cerrar un crédito')) return;
+  const m = prompt('Cerrar ' + num + ' SIN liquidar.\n\nSe conservan todos los pagos registrados (contabilidad intacta). El saldo no cobrado sale de la cartera vigente y queda como residuo de crédito cerrado. Mora y atraso se congelan a hoy.\n\nMotivo:', ''); if (m === null) return;
+  if (!m.trim()) { alert('Captura el motivo.'); return; }
+  _cambioCiclo(num, { cerrado_en: hoyISO(), cierre_motivo: m.trim(), pausado: false }, 'Cierre', 'Crédito cerrado sin liquidar el ' + hoyISO() + '. Motivo: ' + m.trim(), 'Cerrado');
+}
+function reabrirCredito(num) {
+  if (!axioRequiere('borrar', 'Reabrir un crédito')) return;
+  if (!confirm('¿Reabrir ' + num + '?')) return;
+  _cambioCiclo(num, { cerrado_en: null, cierre_motivo: null }, 'Reapertura', 'Crédito reabierto el ' + hoyISO() + '.', 'Vigente');
 }
 function desbloquearCondiciones() {
   if (!axioRequiere('borrar', 'Corregir condiciones de un crédito con pagos')) return;
@@ -9601,8 +9671,9 @@ function ejecutarReestructura() {
   if (!motivo) { alert('Captura el motivo de la reestructura.'); return; }
   if (!(d.nuevo.plazo >= 1) || !d.nuevo.fecha_primer_pago) { alert('Captura plazo y fecha del primer pago.'); return; }
   if (d.nuevo.periodo_gracia >= d.nuevo.plazo) { alert('La gracia debe ser menor al plazo.'); return; }
-  let n = 1; while (CARTERA.some(x => x.num_credito === `${c.num_credito}-R${n}`)) n++;
-  const numNuevo = `${c.num_credito}-R${n}`;
+  const raiz = c.reestructura_raiz || c.num_credito;
+  let n = 1; while (CARTERA.some(x => x.num_credito === `${raiz}-R${n}`)) n++;
+  const numNuevo = `${raiz}-R${n}`;
   if (!confirm(`¿Reestructurar ${c.num_credito}?\n\n• Se cierra con un movimiento SIN EFECTIVO por ${fmt$2(c.saldo_insoluto)} de capital.\n• Se crea el crédito ${numNuevo} por ${fmt$2(d.monto)}.\n\nEsta operación queda en la bitácora y el historial.`)) return;
   if (document.getElementById('re_convenio').checked) {
     // Convenio con las nuevas condiciones (antes de cerrar el crédito anterior)
@@ -9618,7 +9689,7 @@ function ejecutarReestructura() {
   const cierre = {
     id_pago: nuevoIdPago(c.num_credito), num_credito: c.num_credito, nombre_cliente: c.nombre_cliente,
     periodo: (analizarCredito(c).proximaPendiente || {}).periodo || null, fecha_programada: null, fecha_pago_real: hoy,
-    tipo: 'Reestructura (sin efectivo)', no_efectivo: true, forma_pago: 'Reestructura', referencia: numNuevo,
+    tipo: 'Reestructura (sin efectivo)', no_efectivo: true, credito_reestructura: numNuevo, forma_pago: 'Reestructura', referencia: numNuevo,
     capital: _r2(c.saldo_insoluto), interes: 0, iva: 0, iva_mora: 0, mora: 0, pago_total: _r2(c.saldo_insoluto),
     registrado_por: window.AXIO_USUARIO || 'Usuario local', notas: `Saldo trasladado al crédito ${numNuevo}. Motivo: ${motivo}`,
     creado_en: new Date().toISOString(),
@@ -9632,7 +9703,7 @@ function ejecutarReestructura() {
     num_credito: numNuevo, id_cliente: c.id_cliente, nombre_cliente: c.nombre_cliente, tipo_credito: c.tipo_credito || 'Personal',
     destino: `Reestructura de ${c.num_credito}`, telefono: c.telefono || '', email: c.email || '', datos_legales: c.datos_legales,
     fecha_otorgamiento: hoy, plazo_amortizacion: d.nuevo.plazo - d.nuevo.periodo_gracia, activo: true, estado: 'Vigente',
-    reestructura_origen: c.num_credito, interes_capitalizado: d.K, motivo_reestructura: motivo, pagos_iniciales: 0,
+    reestructura_origen: c.num_credito, reestructura_raiz: raiz, reestructura_n: n, interes_capitalizado: d.K, motivo_reestructura: motivo, pagos_iniciales: 0,
   }, d.nuevo);
   const esq = generarEsquemaCredito(nuevo);
   const f0 = esq.find(p => !p.en_gracia) || esq[0];
@@ -9686,7 +9757,7 @@ function catalogoClientes() {
     const nombre = (conLegal.datos_legales && _esValorReal(conLegal.datos_legales.cliente) ? conLegal.datos_legales.cliente.trim() : null)
       || nombres.find(n => n !== _normNombre(n)) || nombres[0];
     const claves = [...g.claves];
-    const vivos = cs.filter(c => c.activo !== false && c.estado !== 'Liquidado');
+    const vivos = cs.filter(c => c.activo !== false && !_finalizado(c));
     return {
       nombre, nombres, claves, rfc: [...g.rfcs][0] || '', creditos: cs,
       clave: claves.find(k => /^CLI-\d{4,}$/.test(k)) || null,
@@ -9894,7 +9965,7 @@ function renderEstadoResultados() {
 function recordatoriosPendientes() {
   const enviados = new Set((typeof WA_LOG !== 'undefined' ? WA_LOG : []).filter(l => l.recordatorio).map(l => l.recordatorio));
   const lista = [];
-  CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').forEach(c => {
+  CARTERA.filter(c => c.activo !== false && !_finalizado(c)).forEach(c => {
     const an = analizarCredito(c);
     const p = an.proximaPendiente;
     if (!p) return;
@@ -10028,7 +10099,7 @@ function promesasConEstado() {
 function abrirPromesa(num) {
   if (!axioRequiere('capturar', 'Registrar promesas de pago')) return;
   const sel = document.getElementById('prom_credito');
-  sel.innerHTML = CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').sort((a, b) => a.num_credito.localeCompare(b.num_credito))
+  sel.innerHTML = CARTERA.filter(c => c.activo !== false && !_finalizado(c)).sort((a, b) => a.num_credito.localeCompare(b.num_credito))
     .map(c => `<option value="${c.num_credito}">${c.num_credito} · ${c.nombre_cliente}</option>`).join('');
   if (num) sel.value = num;
   document.getElementById('prom_fecha').value = fechaISOLocal(new Date(Date.now() + 3 * 86400000));
@@ -10125,7 +10196,7 @@ function efectividadGestores(ini, fin) {
   return nombres.map(g => {
     const cs = CARTERA.filter(c => c.activo !== false && (c.gestor || '') === g);
     const nums = new Set(cs.map(c => c.num_credito));
-    const vivos = cs.filter(c => c.estado !== 'Liquidado');
+    const vivos = cs.filter(c => !_finalizado(c));
     const recuperado = pagosVigentes().filter(p => nums.has(p.num_credito) && !p.no_efectivo && p.fecha_pago_real >= iniISO && p.fecha_pago_real <= finISO).reduce((s, p) => s + (+p.pago_total || 0), 0);
     const pr = proms.filter(p => nums.has(p.num_credito));
     const cerradas = pr.filter(p => p.estado === 'Cumplida' || p.estado === 'Incumplida');
@@ -10141,7 +10212,7 @@ function renderGestores() {
   const r = rangoPeriodoBalance(per);
   const ef = efectividadGestores(r.ini, r.fin);
   const gs = listaGestores();
-  const vivos = CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').sort((a, b) => (b.dias_atraso || 0) - (a.dias_atraso || 0));
+  const vivos = CARTERA.filter(c => c.activo !== false && !_finalizado(c) && !c.pausado).sort((a, b) => (b.dias_atraso || 0) - (a.dias_atraso || 0));
   cont.innerHTML = `
     <div style="overflow-x:auto;"><table style="width:100%; font-size:12.5px;"><thead><tr><th style="text-align:left;">Gestor</th><th class="num">Créditos</th><th class="num">Saldo</th><th class="num">Con atraso</th><th class="num">Vencido</th><th class="num">Recuperado</th><th class="num">Promesas</th><th class="num">% cumplidas</th></tr></thead><tbody>
     ${ef.map(e => `<tr><td><strong>${e.gestor}</strong></td><td class="num">${e.creditos}</td><td class="num">${fmt$(e.saldo)}</td><td class="num">${e.conAtraso}</td><td class="num" style="color:${e.vencido > 0 ? '#DC2626' : 'inherit'};">${fmt$(e.vencido)}</td><td class="num" style="color:#16A34A;">${fmt$(e.recuperado)}</td><td class="num">${e.promesas}</td><td class="num">${e.pctCumplimiento === null ? '—' : e.pctCumplimiento.toFixed(0) + '%'}</td></tr>`).join('') || '<tr><td colspan="8" style="color:#888;">Sin datos.</td></tr>'}
@@ -10249,7 +10320,7 @@ function ejecutarConciliacion() {
   ['Referencia', 'Monto y nombre', 'Monto y fecha'].forEach(cr => deps.forEach(d => { if (!d.pago) match(d, cr); }));
   // Sugerencia para depósitos sin pago: crédito cuyo adeudo o cuota coincide, o cuyo nombre aparece
   deps.filter(d => !d.pago).forEach(d => {
-    const cands = CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').map(c => {
+    const cands = CARTERA.filter(c => c.activo !== false && !_finalizado(c)).map(c => {
       const an = analizarCredito(c);
       const montos = [an.proximaPendiente ? an.proximaPendiente.pendiente : 0, an.saldoVencido, c.cuota_con_iva || 0];
       const porMonto = montos.some(m => m > 0 && Math.abs(m - d.monto) <= 1);
@@ -10280,7 +10351,7 @@ function renderResultadoConciliacion() {
       ${ok.map(d => `<tr><td>${d.fecha}</td><td style="max-width:280px; white-space:normal;">${d.desc} ${d.ref}</td><td class="num">${fmt$2(d.monto)}</td><td>${d.pago.id_pago}<br><span style="color:#666;">${d.pago.fecha_pago_real} · ${d.pago.nombre_cliente || ''}</span></td><td>${d.criterio}${d.pago.conciliado ? ' · <span style="color:#16A34A;">ya conciliado</span>' : ''}</td></tr>`).join('')}
       </tbody></table><button class="btn btn-primary solo-captura" style="margin-top:8px;" onclick="confirmarConciliacion()">✅ Marcar ${ok.filter(d => !d.pago.conciliado).length} pago(s) como conciliados</button></details>` : ''}
     ${sin.length ? `<details open style="margin-top:10px;"><summary style="cursor:pointer; font-weight:600;">⚠️ Depósitos sin pago registrado (${sin.length})</summary><table style="width:100%; font-size:12px;"><thead><tr><th style="text-align:left;">Fecha</th><th style="text-align:left;">Concepto</th><th class="num">Importe</th><th style="text-align:left;">Crédito sugerido</th><th></th></tr></thead><tbody>
-      ${sin.map(d => `<tr><td>${d.fecha}</td><td style="max-width:280px; white-space:normal;">${d.desc} ${d.ref}</td><td class="num">${fmt$2(d.monto)}</td><td><select id="concil_cred_${d.i}" style="padding:4px;"><option value="">— elegir —</option>${CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').map(c => `<option value="${c.num_credito}" ${c.num_credito === d.sugerido ? 'selected' : ''}>${c.num_credito} · ${c.nombre_cliente}</option>`).join('')}</select></td>
+      ${sin.map(d => `<tr><td>${d.fecha}</td><td style="max-width:280px; white-space:normal;">${d.desc} ${d.ref}</td><td class="num">${fmt$2(d.monto)}</td><td><select id="concil_cred_${d.i}" style="padding:4px;"><option value="">— elegir —</option>${CARTERA.filter(c => c.activo !== false && !_finalizado(c)).map(c => `<option value="${c.num_credito}" ${c.num_credito === d.sugerido ? 'selected' : ''}>${c.num_credito} · ${c.nombre_cliente}</option>`).join('')}</select></td>
         <td><button class="btn solo-captura" style="background:#16A34A; color:#fff; padding:4px 10px; font-size:12px;" onclick="registrarDesdeDeposito(${d.i})">➕ Registrar pago</button></td></tr>`).join('')}
       </tbody></table><div style="font-size:11px; color:#666;">Pueden ser pagos que nadie capturó, o depósitos que no son de clientes (aportaciones, inversionistas, traspasos).</div></details>` : ''}
     ${sinDeposito.length ? `<details open style="margin-top:10px;"><summary style="cursor:pointer; font-weight:600;">❌ Pagos registrados como bancarios sin depósito en el estado de cuenta (${sinDeposito.length})</summary><table style="width:100%; font-size:12px;"><thead><tr><th style="text-align:left;">Folio</th><th style="text-align:left;">Fecha</th><th style="text-align:left;">Cliente</th><th style="text-align:left;">Referencia</th><th class="num">Monto</th></tr></thead><tbody>
@@ -10363,7 +10434,7 @@ function evaluarSolicitud(s) {
   const cuotaMensual = cuota * fr.periodos_anio / 12;
   const g = clienteExistente(s.nombre, s.rfc);
   const previos = g ? g.creditos.filter(c => c.activo !== false) : [];
-  const vivos = previos.filter(c => c.estado !== 'Liquidado');
+  const vivos = previos.filter(c => !_finalizado(c));
   const cuotasActuales = vivos.reduce((t, c) => t + (c.cuota_con_iva || 0) * ((FRECUENCIAS[c.frecuencia] || fr).periodos_anio / 12), 0);
   const ingreso = +s.ingreso || 0, gastos = +s.gastos || 0, deudas = +s.otras_deudas || 0;
   const disponible = ingreso - gastos - deudas - cuotasActuales;
@@ -10373,7 +10444,7 @@ function evaluarSolicitud(s) {
   const nums = new Set(previos.map(c => c.num_credito));
   const promIncump = promesasConEstado().filter(p => nums.has(p.num_credito) && p.estado === 'Incumplida').length;
   const saldoCliente = vivos.reduce((t, c) => t + (c.saldo_insoluto || 0), 0);
-  const saldoCartera = CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').reduce((t, c) => t + (c.saldo_insoluto || 0), 0);
+  const saldoCartera = CARTERA.filter(c => c.activo !== false && !_finalizado(c)).reduce((t, c) => t + (c.saldo_insoluto || 0), 0);
   const concentracion = (saldoCartera + (+s.monto || 0)) > 0 ? (saldoCliente + (+s.monto || 0)) / (saldoCartera + (+s.monto || 0)) * 100 : 0;
   const docsFaltan = DOCS_SOLICITUD.filter(([k]) => k !== 'aval' && !(s.documentos || {})[k]).map(([, l]) => l);
   const cfg = configGestion();
@@ -10531,7 +10602,7 @@ function cosechas() {
     (g[k] = g[k] || []).push(c);
   });
   return Object.keys(g).sort().reverse().map(k => {
-    const cs = g[k]; const vivos = cs.filter(c => c.estado !== 'Liquidado');
+    const cs = g[k]; const vivos = cs.filter(c => !_finalizado(c));
     const monto = cs.reduce((s, c) => s + (c.monto_otorgado || 0), 0);
     const saldo = vivos.reduce((s, c) => s + (c.saldo_insoluto || 0), 0);
     const sal = f => vivos.filter(f).reduce((s, c) => s + (c.saldo_insoluto || 0), 0);
@@ -10565,7 +10636,7 @@ function concentracionClientes() {
   const lista = catalogoClientes().filter(g => g.saldo > 0.01);
   const total = lista.reduce((s, g) => s + g.saldo, 0);
   let acum = 0;
-  const filas = lista.sort((a, b) => b.saldo - a.saldo).map(g => { const pct = total ? g.saldo / total * 100 : 0; acum += pct; return { nombre: g.nombre, creditos: g.creditos.filter(c => c.estado !== 'Liquidado').length, saldo: g.saldo, pct, acum }; });
+  const filas = lista.sort((a, b) => b.saldo - a.saldo).map(g => { const pct = total ? g.saldo / total * 100 : 0; acum += pct; return { nombre: g.nombre, creditos: g.creditos.filter(c => !_finalizado(c)).length, saldo: g.saldo, pct, acum }; });
   const hhi = filas.reduce((s, f) => s + f.pct * f.pct, 0);
   return { filas, total, hhi };
 }
@@ -10577,7 +10648,7 @@ function candidatosRenovacion() {
     if (!cs.length) return;
     const ult = cs[cs.length - 1];
     const peor = cs.reduce((m, c) => Math.max(m, atrasoMaximoHistorico(c)), 0);
-    if (peor > 7 || cs.some(c => c.estado !== 'Liquidado' && (c.dias_atraso || 0) > 0)) return;
+    if (peor > 7 || cs.some(c => !_finalizado(c) && (c.dias_atraso || 0) > 0)) return;
     if (extrasVigentes('solicitudes').some(s => _normNombre(s.nombre) === _normNombre(g.nombre) && ['Solicitud', 'Análisis', 'Aprobada'].includes(etapaSolicitud(s)))) return;
     let motivo = null;
     if (ult.estado === 'Liquidado') {
@@ -10625,7 +10696,7 @@ function capacidadColocacion(dias) {
   const B = calcularBalanceGeneral();
   // Cuotas programadas en el horizonte (sin contar las ya vencidas)
   let programado = 0;
-  CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado').forEach(c => analizarCredito(c).esquema.forEach(p => {
+  CARTERA.filter(c => c.activo !== false && !_finalizado(c)).forEach(c => analizarCredito(c).esquema.forEach(p => {
     if (p.estado === 'Pagado') return; const d = _difDias(hoy, parseFechaLocal(p.fecha_programada)); if (d >= 0 && d <= dias) programado += p.pendiente;
   }));
   // Tasa de cobranza real de los últimos 90 días: cobrado / cuotas que vencieron
@@ -10727,7 +10798,7 @@ function renderMiDia() {
   }
   const filtroG = sel ? sel.value : '';
   const delGestor = c => !filtroG || (filtroG === '__sin' ? !c.gestor : c.gestor === filtroG);
-  const vivos = CARTERA.filter(c => c.activo !== false && c.estado !== 'Liquidado' && delGestor(c));
+  const vivos = CARTERA.filter(c => c.activo !== false && !_finalizado(c) && !c.pausado && delGestor(c));
   const nums = new Set(vivos.map(c => c.num_credito));
   const proms = promesasConEstado().filter(p => nums.has(p.num_credito));
   const promActiva = {}; proms.filter(p => ['Pendiente', 'Vence hoy', 'Incumplida'].includes(p.estado)).forEach(p => { promActiva[p.num_credito] = p; });
@@ -10811,7 +10882,7 @@ function poblarSelectClientesCalc() {
   const lista = listarClientesGuardados();
   sel.innerHTML = '<option value="">— Cliente nuevo (captura manual) —</option>' + lista.map(x => {
     const rfc = _esValorReal(x.rfc) ? ' · ' + x.rfc : '';
-    const activos = x.creditos.filter(c => c.estado !== 'Liquidado').length;
+    const activos = x.creditos.filter(c => !_finalizado(c)).length;
     return `<option value="${x.clave.replace(/"/g, '&quot;')}">${x.nombre}${rfc} · ${x.creditos.length} crédito(s)${activos ? ', ' + activos + ' activo(s)' : ''}</option>`;
   }).join('');
   if (actual && lista.some(x => x.clave === actual)) sel.value = actual;
@@ -10844,7 +10915,7 @@ function mostrarResumenClienteCalc() {
   if (!x) { box.innerHTML = ''; return; }
   const filas = x.creditos.map(c => `<li><strong>${c.num_credito}</strong> · ${fmt$(c.monto_otorgado)} · ${((c.tasa_anual || 0) * 100).toFixed(2)}% · ${c.plazo} ${c.frecuencia} · <span style="color:${c.estado === 'Liquidado' ? '#16A34A' : (c.dias_atraso > 0 ? '#DC2626' : '#0E2147')}">${c.estado}${c.dias_atraso > 0 ? ' (' + c.dias_atraso + 'd atraso)' : ''}</span> · saldo ${fmt$(c.saldo_insoluto)}</li>`).join('');
   const sinLegal = !x.ref.datos_legales ? '<div style="color:#B45309; margin-top:6px;">⚠️ Este cliente no tiene datos legales guardados (se dio de alta con "Agregar Crédito"): solo se copiarán nombre, teléfono y email.</div>' : '';
-  const atraso = x.creditos.some(c => c.estado !== 'Liquidado' && (c.dias_atraso || 0) > 0) ? '<div style="color:#DC2626; margin-top:6px;">⚠️ Tiene crédito(s) con atraso. Revísalo antes de otorgar otro.</div>' : '';
+  const atraso = x.creditos.some(c => !_finalizado(c) && (c.dias_atraso || 0) > 0) ? '<div style="color:#DC2626; margin-top:6px;">⚠️ Tiene crédito(s) con atraso. Revísalo antes de otorgar otro.</div>' : '';
   box.innerHTML = `<div style="font-size:12px; color:#444;">Historial del cliente:<ul style="margin:4px 0 0 18px;">${filas}</ul>${atraso}${sinLegal}</div>`;
 }
 function cargarClienteEnCalculadora() {

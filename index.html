@@ -3793,14 +3793,15 @@ function poblarSelectsCredito() {
     CARTERA.map(c => `<option value="${c.num_credito}">${c.num_credito} — ${c.nombre_cliente}</option>`).join('');
   const filtrosOpts = '<option value="">Todos los créditos</option>' +
     CARTERA.map(c => `<option value="${c.num_credito}">${c.num_credito} — ${c.nombre_cliente}</option>`).join('');
-  ['pagoCredito','gestionCredito','b_credito'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.innerHTML = opts;
-  });
-  ['filtroPagoCredito','filtroBitCredito'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.innerHTML = filtrosOpts;
-  });
+  // Conserva la selección actual: las sincronizaciones de la nube repueblan estas listas y no deben
+  // borrar el crédito elegido (p. ej. mientras el formulario de pago está abierto).
+  const _conservar = (id, html) => {
+    const el = document.getElementById(id); if (!el) return;
+    const prev = el.value; el.innerHTML = html;
+    if (prev && [...el.options].some(o => o.value === prev)) el.value = prev;
+  };
+  ['pagoCredito','gestionCredito','b_credito'].forEach(id => _conservar(id, opts));
+  ['filtroPagoCredito','filtroBitCredito'].forEach(id => _conservar(id, filtrosOpts));
 }
 
 // ============================================================

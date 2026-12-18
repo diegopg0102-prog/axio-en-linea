@@ -4394,9 +4394,9 @@ function generarReciboPDF(pago, c) {
   doc.setDrawColor(212,175,55); doc.setLineWidth(2); doc.line(M, y, M, y+70);
   doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(15,36,68);
   doc.text('CLIENTE:', M+15, y+18); doc.text('NÚM. CRÉDITO:', M+15, y+38); doc.text('PERÍODO:', M+15, y+58);
-  doc.setFont('helvetica','normal'); doc.text(doc.splitTextToSize(String(c.nombre_cliente || ''), W/2 - 120 - 12).slice(0, 2), M+120, y+18, { lineHeightFactor: 1.15 }); doc.text(pago.num_credito, M+120, y+38); doc.text(`${pago.periodo} de ${c.plazo}`, M+120, y+58);
-  doc.setFont('helvetica','bold'); doc.text('TIPO:', M+W/2, y+18); doc.text('SALDO INSOLUTO:', M+W/2, y+38); doc.text('PAGOS RESTANTES:', M+W/2, y+58);
-  doc.setFont('helvetica','normal'); doc.text(pago.tipo, M+W/2+90, y+18); doc.text(fmt$2(pago.saldo_insoluto), M+W/2+120, y+38); doc.text(String(c.pagos_pendientes), M+W/2+130, y+58);
+  doc.setFont('helvetica','normal'); { const _nom = String(c.nombre_cliente || ''), _maxW = W/2 + 20 - 120 - 10; let _fs = 9; doc.setFontSize(_fs); while (_fs > 6.5 && doc.getTextWidth(_nom) > _maxW) { _fs -= 0.5; doc.setFontSize(_fs); } doc.text(doc.splitTextToSize(_nom, _maxW)[0], M+120, y+18); doc.setFontSize(9); } doc.text(pago.num_credito, M+120, y+38); doc.text(`${pago.periodo} de ${c.plazo}`, M+120, y+58);
+  doc.setFont('helvetica','bold'); doc.text('TIPO:', M+W/2+20, y+18); doc.text('SALDO INSOLUTO:', M+W/2+20, y+38); doc.text('PAGOS RESTANTES:', M+W/2+20, y+58);
+  doc.setFont('helvetica','normal'); doc.text(String(pago.tipo), M+W/2+110, y+18); doc.text(fmt$2(pago.saldo_insoluto), M+W/2+140, y+38); doc.text(String(c.pagos_pendientes), M+W/2+150, y+58);
   y += 90;
 
   doc.autoTable({

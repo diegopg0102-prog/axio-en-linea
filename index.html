@@ -1889,6 +1889,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
       </div>
       <div class="modal-footer">
         <button class="btn btn-secondary" onclick="cerrarModalEsquema()">Cerrar</button>
+        <button class="btn btn-primary" onclick="verPagosRealizados()">📋 Pagos realizados</button>
         <button class="btn btn-gold" onclick="exportarEsquemaCSV()">📥 Exportar CSV</button>
       </div>
     </div>
@@ -7848,6 +7849,9 @@ function asignarPagosACuotas(c, fechaRef, soloHasta) {
     if (e.legacy) { const antes = legacyUnits(cumLegacy); cumLegacy += e.raw; e.amt = legacyUnits(cumLegacy) - antes; }
     else e.amt = e.raw;
   });
+  // Modo "por mes": cada abono se asigna a la cuota del mes en que se pagó (la cuota de ese mes calendario), sin repartir el total hacia las primeras cuotas.
+  const modoMes = c.aplicacion_pagos === 'mes';
+  if (modoMes) aplic.forEach(e => { let k = ini, mm = -1; for (let j = ini; j < esquema.length; j++) { const fj = parseFechaLocal(esquema[j].fecha_programada); if (fj <= e.t) k = j; if (fj.getFullYear() === e.t.getFullYear() && fj.getMonth() === e.t.getMonth()) mm = j; } e.k = mm >= 0 ? mm : k; });
   let restoTot = aplic.reduce((s, e) => s + e.amt, 0);
   let restoCap = aplic.reduce((s, e) => s + e.cap, 0);
   let restoInt = aplic.reduce((s, e) => s + e.int, 0);
@@ -7861,6 +7865,19 @@ function asignarPagosACuotas(c, fechaRef, soloHasta) {
       // Cuota cubierta antes de registrar pagos en el sistema (saldo inicial capturado)
       per.pagado_capital = per.capital; per.pagado_interes = per.interes; per.pagado_iva = per.iva;
       per.pagado_total = per.cuota; per.pago_previo = true;
+    } else if (modoMes) {
+      const ek = aplic.filter(e => e.k === idx);
+      per.pagado_capital = _r2(ek.reduce((t, e) => t + e.cap, 0)); per.pagado_interes = _r2(ek.reduce((t, e) => t + e.int, 0));
+      per.pagado_iva = _r2(ek.reduce((t, e) => t + e.iva, 0)); per.pagado_total = _r2(ek.reduce((t, e) => t + e.amt, 0));
+      acumulado += per.cuota;
+      if (fp < hoy && tasaMora > 0 && per.cuota > 0) {
+        const ratio = per.cuota_sin_iva / per.cuota;
+        let pagado = 0, t0 = fp, mora = 0;
+        const noPag = () => Math.min(Math.max(per.cuota - pagado, 0), per.cuota);
+        for (const e of ek) { if (e.t > hoy) break; const u = noPag(); if (u > 0.005) mora += u * ratio * tasaMora * _difDias(t0, e.t) / 365; pagado += e.amt; t0 = e.t; }
+        const u = noPag(); if (u > 0.005) mora += u * ratio * tasaMora * _difDias(t0, hoy) / 365;
+        per.mora_devengada = _r2(mora); moraTotal += mora;
+      }
     } else {
       per.pagado_capital = _r2(Math.max(Math.min(restoCap, per.capital), 0)); restoCap -= per.pagado_capital;
       per.pagado_interes = _r2(Math.max(Math.min(restoInt, per.interes), 0)); restoInt -= per.pagado_interes;
@@ -8125,6 +8142,38 @@ function abrirModalEsquema() {
     </tr>`;
   }).join('');
   document.getElementById('modalEsquema').classList.add('show');
+}
+function _escH(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m])); }
+function _pagosRealizadosDe(num) {
+  return _pagosDeCredito(num).filter(p => !p.no_efectivo).sort((a, b) => ((a.fecha_pago_real || '') + (a.hora_comprobante || '')).localeCompare((b.fecha_pago_real || '') + (b.hora_comprobante || '')));
+}
+function verPagosRealizados(numArg) {
+  const num = numArg || (document.getElementById('pagoCredito') || {}).value;
+  const c = CARTERA.find(x => x.num_credito === num);
+  if (!c) { alert('Selecciona un crédito primero.'); return; }
+  const ps = _pagosRealizadosDe(num);
+  const fmt = n => '$' + (n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 });
+  const f = d => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : (d || ''); };
+  const total = ps.reduce((t, p) => t + (parseFloat(p.pago_total) || 0), 0);
+  const filas = ps.map((p, i) => `<tr><td>${i + 1}</td><td>${f(p.fecha_pago_real)}${p.hora_comprobante ? ' ' + _escH(p.hora_comprobante) : ''}${p.advertencia ? ` <span title="${_escH(p.advertencia)}" style="cursor:help;">⚠️</span>` : ''}</td><td>${_escH(p.medio || p.forma_pago || '')}</td><td class="num"><strong>${fmt(parseFloat(p.pago_total))}</strong></td><td>${_escH(p.folio || p.referencia || '')}</td></tr>`).join('');
+  const meses = {};
+  ps.forEach(p => { const k = String(p.fecha_pago_real || '').slice(0, 7); meses[k] = (meses[k] || 0) + (parseFloat(p.pago_total) || 0); });
+  const filasMes = Object.keys(meses).sort().map(k => `<tr><td>${k}</td><td class="num">${fmt(meses[k])}</td></tr>`).join('');
+  let m = document.getElementById('modalPagosRealizados');
+  if (!m) { m = document.createElement('div'); m.id = 'modalPagosRealizados'; m.className = 'modal-overlay'; document.body.appendChild(m); }
+  window._PR_CSV = [['#', 'Fecha', 'Hora', 'Medio / ordenante', 'Monto', 'Folio', 'Referencia', 'Advertencia']].concat(ps.map((p, i) => [i + 1, f(p.fecha_pago_real), p.hora_comprobante || '', p.medio || p.forma_pago || '', parseFloat(p.pago_total) || 0, p.folio || '', p.referencia || '', p.advertencia || '']));
+  m.innerHTML = `<div class="modal-content" style="max-width:860px; width:96%; max-height:90vh; overflow:auto; background:#fff; border-radius:14px; padding:20px;">
+    <h3 style="margin:0 0 4px;">Conciliación de pagos: ${_escH(c.num_credito)} (${_escH(c.nombre_cliente)})</h3>
+    <div style="color:#475569; margin-bottom:10px;">Total registrado: <strong>${fmt(total)}</strong> (${ps.length} pagos)</div>
+    <table style="width:100%; font-size:13px; border-collapse:collapse;"><thead><tr style="text-align:left; border-bottom:2px solid #CBD5E1;"><th>#</th><th>Fecha del comprobante</th><th>Medio / ordenante</th><th class="num">Monto</th><th>Folio</th></tr></thead><tbody>${filas}</tbody></table>
+    <h4 style="margin:16px 0 4px;">Abonado por mes</h4>
+    <table style="font-size:13px; border-collapse:collapse;"><tbody>${filasMes}</tbody></table>
+    <div style="margin-top:16px; display:flex; gap:8px; justify-content:flex-end;"><button class="btn btn-secondary" onclick="document.getElementById('modalPagosRealizados').classList.remove('show')">Cerrar</button><button class="btn btn-gold" onclick="exportarPagosRealizadosCSV()">📥 Exportar CSV</button></div></div>`;
+  m.classList.add('show');
+}
+function exportarPagosRealizadosCSV() {
+  const rows = (window._PR_CSV || []).map(r => r.map(x => '"' + String(x).replace(/"/g, '""') + '"').join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows], { type: 'text/csv;charset=utf-8' })); a.download = 'Pagos_realizados.csv'; a.click();
 }
 function cerrarModalEsquema() { document.getElementById('modalEsquema').classList.remove('show'); }
 function exportarEsquemaCSV() {
@@ -9546,7 +9595,7 @@ function panelCicloVida(c) {
   if (!c) return '';
   const q = c.num_credito.replace(/'/g, "\\'");
   const cad = _cadenaCredito(c);
-  let h = '<div style="background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:12.5px; line-height:1.5;"><strong>🧭 Ciclo de vida</strong> · Estado: ' + badgeEstado(c);
+  let h = '<div style="background:#F8FAFC; border:1px solid #CBD5E1; border-radius:8px; padding:10px 14px; margin-bottom:14px; font-size:12.5px; line-height:1.5;"><strong>🧭 Ciclo de vida</strong> · Estado: ' + badgeEstado(c) + ' <button type="button" class="btn btn-secondary" style="padding:4px 10px;font-size:12px;margin-left:8px;" onclick="verPagosRealizados(\'' + q + '\')">📋 Pagos realizados</button>';
   if (c.estado !== 'Liquidado' || !c.credito_reestructura) {
     h += '<div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">';
     if (c.cerrado_en) h += '<button type="button" class="btn btn-secondary solo-admin" style="padding:6px 12px;font-size:12px;" onclick="reabrirCredito(\'' + q + '\')">🔓 Reabrir crédito</button>';

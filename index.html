@@ -3825,7 +3825,7 @@ function recalcularCreditoDesdeAbonos(c, opts) {
   c.iva_pagado = _r2(sum(prev, 'iva') + sum(pagosDelCredito, 'iva'));
   c.mora_pagada = _r2(sum(pagosDelCredito, 'mora'));
   c.mora_condonada = _r2(sum(pagosDelCredito, 'mora_condonada'));
-  c.total_abonado = _r2(sum(prev, 'cuota') + sum(pagosDelCredito, 'pago_total'));
+  c.total_abonado = _r2(sum(prev, 'cuota') + sum(pagosDelCredito.filter(p => !p.no_efectivo), 'pago_total'));   // solo efectivo real (la reestructura no es un cobro)
   c.saldo_insoluto = _r2(Math.max((c.monto_otorgado || 0) - sumaCapital, 0));
   if (esq.length) {
     c.pagos_realizados = an.periodosPagados;
@@ -7835,7 +7835,7 @@ function asignarPagosACuotas(c, fechaRef, soloHasta) {
     }
     return u + Math.max(rest, 0);
   };
-  const aplic = _pagosDeCredito(c.num_credito).filter(p => !soloHasta || (p.fecha_pago_real || '') <= soloHasta).map(p => ({
+  const aplic = _pagosDeCredito(c.num_credito).filter(p => !p.no_efectivo).filter(p => !soloHasta || (p.fecha_pago_real || '') <= soloHasta).map(p => ({
     t: parseFechaLocal(p.fecha_pago_real || p.creado_en) || hoy,
     legacy: !Object.prototype.hasOwnProperty.call(p, 'iva_mora'),
     raw: _montoAplicableACuota(p),
@@ -8121,7 +8121,7 @@ function abrirModalEsquema() {
       <td class="num" style="font-size:11px;">${fmt(p.saldo_fin)}</td>
       <td class="num" style="color:${colorE};"><strong>${fmt(p.pagado_total)}</strong></td>
       <td><span style="background:${colorE}; color:white; padding:2px 8px; border-radius:10px; font-size:11px;">${p.estado}</span></td>
-      <td>${p.estado !== 'Pagado' ? `<button class="btn" style="background:#16A34A; color:white; font-size:11px; padding:4px 8px;" onclick="pagoRapidoCompleto('${c.num_credito.replace(/'/g,"\\'")}', ${p.periodo})">⚡ Pagar</button>` : '✅'}</td>
+      <td>${(p.estado !== 'Pagado' && !c.credito_reestructura) ? `<button class="btn" style="background:#16A34A; color:white; font-size:11px; padding:4px 8px;" onclick="pagoRapidoCompleto('${c.num_credito.replace(/'/g,"\\'")}', ${p.periodo})">⚡ Pagar</button>` : '✅'}</td>
     </tr>`;
   }).join('');
   document.getElementById('modalEsquema').classList.add('show');

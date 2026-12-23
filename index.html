@@ -2124,6 +2124,15 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
           <div id="calc_clienteResumen" style="margin-top:6px;"></div>
           <div style="font-size:11px; color:#666; margin-top:6px;">Copia nombre, RFC, CURP, INE, estado civil, ocupación, contacto, domicilio, obligado solidario y aval del cliente, y asigna un número de crédito nuevo. Los datos se pueden editar antes de guardar.</div>
         </div>
+        <div style="background:#F5F3FF; border:1px solid #DDD6FE; border-left:4px solid #6D28D9; border-radius:8px; padding:12px 14px; margin-bottom:16px;">
+          <div style="font-size:13px; font-weight:700; color:var(--azul-marino); margin-bottom:8px;">🪪 Cargar INE o Constancia de Situación Fiscal · La IA llena los Datos del Cliente</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input type="file" id="calc_docArchivos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple style="flex:1; min-width:240px; font-size:12px;">
+            <button type="button" id="calc_docBtn" class="btn btn-primary" style="padding:9px 14px; font-size:13px;" onclick="leerDocumentoCliente()">🔍 Leer y llenar datos</button>
+          </div>
+          <div style="font-size:11px; color:#666; margin-top:6px;">Imagen o PDF. Puedes elegir varios a la vez (INE frente y reverso, y la Constancia). Revisa los datos antes de guardar.</div>
+          <div id="calc_docEstado" style="font-size:12px; margin-top:8px; line-height:1.5;"></div>
+        </div>
         <div class="form-row">
           <div class="form-group full">
             <label>Nombre del Cliente</label>
@@ -11014,6 +11023,79 @@ function mostrarResumenClienteCalc() {
   const atraso = x.creditos.some(c => !_finalizado(c) && (c.dias_atraso || 0) > 0) ? '<div style="color:#DC2626; margin-top:6px;">⚠️ Tiene crédito(s) con atraso. Revísalo antes de otorgar otro.</div>' : '';
   box.innerHTML = `<div style="font-size:12px; color:#444;">Historial del cliente:<ul style="margin:4px 0 0 18px;">${filas}</ul>${atraso}${sinLegal}</div>`;
 }
+// ===== Lectura de INE / Constancia de Situación Fiscal para la Calculadora =====
+async function _prepararDocumento(f) {
+  if (f.type === 'application/pdf') {
+    if (f.size > 8 * 1024 * 1024) throw new Error(f.name + ' pesa más de 8 MB.');
+    return { mime: f.type, data: await _archivoABase64(f) };
+  }
+  // Las fotos se reducen antes de enviarlas (lado mayor 2000 px)
+  const url = URL.createObjectURL(f);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('No se pudo abrir ' + f.name + '. Usa JPG, PNG o PDF.')); i.src = url; });
+    const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+    return { mime: 'image/jpeg', data: cv.toDataURL('image/jpeg', 0.88).split(',')[1] };
+  } finally { URL.revokeObjectURL(url); }
+}
+function _normNombre(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/\s+/).filter(Boolean).sort().join(' ');
+}
+function _llenarDatosCliente(d) {
+  const el = id => document.getElementById(id);
+  // Si es otra persona, se vacía lo que no venga en el documento para no mezclar datos de dos clientes
+  const otraPersona = _normNombre(d.nombre) !== _normNombre(el('cliente').value);
+  const campos = { cliente: d.nombre, rfc: d.rfc, curp: d.curp, ine: d.ine, domCalle: d.calle, domColonia: d.colonia, domAlcaldia: d.municipio, domCP: d.cp, domCiudad: d.estado };
+  if (otraPersona) Object.assign(campos, { telefono: null, emailCliente: null, ocupacion: null });
+  if (d.email) campos.emailCliente = d.email;
+  const faltan = [];
+  const etiquetas = { cliente: 'Nombre', rfc: 'RFC', curp: 'CURP', ine: 'INE / Folio', domCalle: 'Calle y número', domColonia: 'Colonia', domAlcaldia: 'Alcaldía / Municipio', domCP: 'C.P.', domCiudad: 'Ciudad / Estado', telefono: 'Teléfono', emailCliente: 'Email', ocupacion: 'Ocupación' };
+  Object.keys(campos).forEach(id => {
+    const v = String(campos[id] || '').trim();
+    if (v) el(id).value = v.replace(/[<>"'`]/g, ' ').slice(0, el(id).maxLength > 0 ? el(id).maxLength : 200);
+    else if (otraPersona) el(id).value = '';
+    if (!el(id).value) faltan.push(etiquetas[id]);
+  });
+  if (otraPersona) {
+    el('estadoCivil').selectedIndex = 0;
+    const sel = el('calc_clienteExistente'); if (sel) { sel.value = ''; mostrarResumenClienteCalc(); }
+    // Obligado solidario y aval del cliente anterior
+    ['osNombre','osRfc','osCurp','osIne','osTel','osDom','osOcupacion','avalNombre','avalRfc','avalTel','avalDom'].forEach(id => { el(id).value = ''; });
+    ['toggleOS','toggleAval'].forEach(id => { const t = el(id); if (t && t.checked) { t.checked = false; t.dispatchEvent(new Event('change')); } });
+    el('numCredito').value = siguienteNumeroCredito();
+    el('fechaContrato').value = hoyISO();
+  }
+  faltan.push('Estado civil (confirmar)');
+  return faltan;
+}
+async function leerDocumentoCliente() {
+  const inp = document.getElementById('calc_docArchivos'), st = document.getElementById('calc_docEstado'), btn = document.getElementById('calc_docBtn');
+  const files = inp && inp.files ? [...inp.files] : [];
+  if (!files.length) { st.innerHTML = '⚠️ Elige primero la INE o la Constancia (imagen o PDF).'; return; }
+  if (files.length > 3) { st.innerHTML = '⚠️ Máximo 3 archivos a la vez.'; return; }
+  if (!window.__axioSb) { st.innerHTML = '⚠️ Esta función requiere estar conectado a la nube (sesión iniciada).'; return; }
+  btn.disabled = true; st.innerHTML = '⏳ Leyendo documento(s)…';
+  try {
+    const archivos = [];
+    for (const f of files) archivos.push(await _prepararDocumento(f));
+    const r = await window.__axioSb.functions.invoke('axio-leer-documento-cliente', { body: { archivos } });
+    if (r.error) { let m = r.error.message || 'Error'; try { const j = await r.error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
+    const d = (r.data || {}).datos;
+    if (!d) throw new Error((r.data || {}).error || 'Sin datos');
+    const adv = (d.advertencias || []).map(x => '<li>' + _escH(x) + '</li>').join('');
+    const lista = adv ? '<ul style="margin:4px 0 0 16px; color:#B45309;">' + adv + '</ul>' : '';
+    if (d.misma_persona === false) { st.innerHTML = '❌ <strong>Los documentos parecen ser de personas distintas.</strong> No se llenó ningún campo.' + lista; return; }
+    if (!String(d.nombre || '').trim()) { st.innerHTML = '❌ No se reconoció una INE ni una Constancia legible. No se llenó ningún campo.' + lista; return; }
+    const faltan = _llenarDatosCliente(d);
+    inp.value = '';
+    try { generarTabla(); } catch (e) { console.warn(e); }
+    st.innerHTML = '✅ <strong>Datos cargados de ' + _escH((d.documentos || []).join(' + ') || 'documento') + '. Revísalos antes de guardar.</strong><br>Falta capturar: ' + _escH(faltan.join(', ')) + lista;
+  } catch (e) {
+    st.innerHTML = '❌ No se pudo leer: ' + _escH(e.message || e);
+  } finally { btn.disabled = false; }
+}
+
 function cargarClienteEnCalculadora() {
   const sel = document.getElementById('calc_clienteExistente');
   const x = listarClientesGuardados().find(y => y.clave === (sel && sel.value));

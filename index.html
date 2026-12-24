@@ -2147,7 +2147,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
         <div class="form-row">
           <div class="form-group full">
             <label>Nombre del Cliente</label>
-            <input type="text" id="cliente" value="Juan Pérez García">
+            <input type="text" id="cliente" placeholder="Ej. Juan Pérez García">
           </div>
           <div class="form-group">
             <label>Núm. de Crédito</label>
@@ -2155,7 +2155,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
           </div>
           <div class="form-group">
             <label>RFC del Cliente</label>
-            <input type="text" id="rfc" value="PEGJ800101ABC">
+            <input type="text" id="rfc" placeholder="Ej. PEGJ800101ABC">
           </div>
           <div class="form-group">
             <label>Monto ($)</label>
@@ -2218,11 +2218,11 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
           <div class="form-row" style="margin-top: 12px;">
             <div class="form-group">
               <label>CURP</label>
-              <input type="text" id="curp" value="PEGJ800101HDFRMS01" maxlength="18">
+              <input type="text" id="curp" placeholder="Ej. PEGJ800101HDFRMS01" maxlength="18">
             </div>
             <div class="form-group">
               <label>INE / Folio Identificación</label>
-              <input type="text" id="ine" value="IDMEX1234567890">
+              <input type="text" id="ine" placeholder="Ej. IDMEX1234567890">
             </div>
             <div class="form-group">
               <label>Estado Civil</label>
@@ -2236,31 +2236,31 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
             </div>
             <div class="form-group">
               <label>Ocupación</label>
-              <input type="text" id="ocupacion" value="Comerciante">
+              <input type="text" id="ocupacion" placeholder="Ej. Comerciante">
             </div>
             <div class="form-group">
               <label>Teléfono</label>
-              <input type="text" id="telefono" value="(55) 1234-5678">
+              <input type="text" id="telefono" placeholder="Ej. (55) 1234-5678">
             </div>
             <div class="form-group">
               <label>Email</label>
-              <input type="email" id="emailCliente" value="cliente@ejemplo.com">
+              <input type="email" id="emailCliente" placeholder="Ej. cliente@ejemplo.com">
             </div>
             <div class="form-group full">
               <label>Domicilio (Calle y número)</label>
-              <input type="text" id="domCalle" value="Av. Reforma #1234, Int. 5">
+              <input type="text" id="domCalle" placeholder="Ej. Av. Reforma #1234, Int. 5">
             </div>
             <div class="form-group">
               <label>Colonia</label>
-              <input type="text" id="domColonia" value="Juárez">
+              <input type="text" id="domColonia" placeholder="Ej. Juárez">
             </div>
             <div class="form-group">
               <label>Alcaldía / Municipio</label>
-              <input type="text" id="domAlcaldia" value="Cuauhtémoc">
+              <input type="text" id="domAlcaldia" placeholder="Ej. Cuauhtémoc">
             </div>
             <div class="form-group">
               <label>Código Postal</label>
-              <input type="text" id="domCP" value="06600" maxlength="5">
+              <input type="text" id="domCP" placeholder="Ej. 06600" maxlength="5">
             </div>
             <div class="form-group">
               <label>Ciudad / Estado</label>
@@ -2348,6 +2348,9 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
             </div>
           </div>
           <div id="calc_anexosLista" style="font-size:12px; margin-top:8px; line-height:1.7;"></div>
+          <div id="calc_facturaEstado" style="font-size:12px; margin-top:8px; line-height:1.5;"></div>
+          <button type="button" class="btn" style="margin-top:8px;" onclick="revisarExpediente()">🤖 Revisar expediente antes del contrato</button>
+          <div id="calc_revision" style="font-size:12px; margin-top:8px; line-height:1.6;"></div>
         </div>
         <details class="legal-section" open>
           <summary>🎚️ Activar firmantes en Contrato y Pagaré</summary>
@@ -2461,7 +2464,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
             </div>
             <div class="form-group">
               <label>Esc. Pública / Notario</label>
-              <input type="text" id="axioEscritura" value="No. 12345, Lic. Juan Notario">
+              <input type="text" id="axioEscritura" placeholder="Ej. No. 12345, Lic. Juan Notario">
             </div>
           </div>
         </details>
@@ -6124,7 +6127,8 @@ function generarTabla() {
 function limpiar() {
   document.getElementById('cliente').value = "";
   document.getElementById('numCredito').value = "";
-  document.getElementById('rfc').value = "";
+  ['rfc','curp','ine','ocupacion','telefono','emailCliente','domCalle','domColonia','domAlcaldia','domCP'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('estadoCivil').selectedIndex = 0;
   document.getElementById('monto').value = "";
   document.getElementById('tasa').value = "";
   document.getElementById('plazo').value = "";
@@ -11777,6 +11781,7 @@ function _llenarDatosCliente(d) {
   const el = id => document.getElementById(id);
   // Si es otra persona, se vacía lo que no venga en el documento para no mezclar datos de dos clientes
   const otraPersona = _normNombre(d.nombre) !== _normNombre(el('cliente').value);
+  const hayAnterior = !!el('cliente').value.trim();
   const campos = { cliente: d.nombre, rfc: d.rfc, curp: d.curp, ine: d.ine, domCalle: d.calle, domColonia: d.colonia, domAlcaldia: d.municipio, domCP: d.cp, domCiudad: d.estado };
   if (otraPersona) Object.assign(campos, { telefono: null, emailCliente: null, ocupacion: null });
   if (d.email) campos.emailCliente = d.email;
@@ -11789,8 +11794,8 @@ function _llenarDatosCliente(d) {
     if (!el(id).value) faltan.push(etiquetas[id]);
   });
   if (otraPersona) {
-    limpiarAnexos();
-    _agregarAnexos('ident', [...document.getElementById('calc_docArchivos').files]);
+    // Si no había cliente capturado, se conservan las facturas ya cargadas
+    if (hayAnterior) { limpiarAnexos(); _agregarAnexos('ident', [...document.getElementById('calc_docArchivos').files]); }
     el('estadoCivil').selectedIndex = 0;
     const sel = el('calc_clienteExistente'); if (sel) { sel.value = ''; mostrarResumenClienteCalc(); }
     // Obligado solidario y aval del cliente anterior
@@ -11838,7 +11843,9 @@ function _pintarAnexos() {
   box.innerHTML = fila('ident', 'B').concat(fila('factura', 'C')).join('<br>');
 }
 function quitarAnexo(tipo, i) { ANEXOS_CALC[tipo].splice(i, 1); _pintarAnexos(); }
-function limpiarAnexos() { ANEXOS_CALC = { ident: [], factura: [] }; _pintarAnexos(); }
+function limpiarAnexos() {
+  LECTURA_FACTURA++; FACTURAS_LEIDAS = [];
+  ['calc_facturaEstado', 'calc_revision'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; }); ANEXOS_CALC = { ident: [], factura: [] }; _pintarAnexos(); }
 function _agregarAnexos(tipo, files) {
   for (const f of files) {
     if (f.size > 8 * 1024 * 1024) { alert(f.name + ' pesa más de 8 MB y no se anexará.'); continue; }
@@ -11849,7 +11856,7 @@ function _agregarAnexos(tipo, files) {
 (function () {
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('change', () => fn(el)); };
   on('calc_docArchivos', el => _agregarAnexos('ident', [...el.files]));
-  on('calc_facturaArchivos', el => { _agregarAnexos('factura', [...el.files]); el.value = ''; });
+  on('calc_facturaArchivos', el => { const files = [...el.files]; _agregarAnexos('factura', files); el.value = ''; leerFacturas(files.filter(f => f.size <= 8 * 1024 * 1024)); });
   on('tipoGarantia', el => { document.getElementById('vehiculoBox').style.display = el.value === 'auto' ? '' : 'none'; });
 })();
 function agregarFactura(cont) {
@@ -11917,6 +11924,120 @@ function _textoFacturas(v) {
   const txt = lista.map(f => `folio ${f.folio || '______'} expedida por ${f.emisor || '______'}${f.fecha ? ' el ' + fechaLargaEs(f.fecha) : ''}`);
   if (txt.length === 1) return 'la factura ' + txt[0];
   return 'las facturas ' + txt.slice(0, -1).join('; ') + '; y ' + txt[txt.length - 1];
+}
+// ===== Motor de IA para facturas y revisión del expediente =====
+var LECTURA_FACTURA = 0, FACTURAS_LEIDAS = [];
+const _norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const _niv = t => _norm(t).replace(/ /g, '');
+
+async function leerFacturas(files) {
+  const st = document.getElementById('calc_facturaEstado');
+  if (!files.length) return;
+  if (!window.__axioSb) { st.innerHTML = '⚠️ Sin conexión a la nube: captura los datos a mano.'; return; }
+  if (files.length > 5) { st.innerHTML = '⚠️ Para llenar automáticamente, carga máximo 5 facturas a la vez.'; return; }
+  const turno = LECTURA_FACTURA;
+  st.innerHTML = '⏳ Leyendo factura(s)…';
+  try {
+    const archivos = [];
+    for (const f of files) archivos.push(await _prepararDocumento(f));
+    const r = await window.__axioSb.functions.invoke('axio-leer-factura', { body: { archivos } });
+    if (r.error) { let m = r.error.message || 'Error'; try { const j = await r.error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
+    if (turno !== LECTURA_FACTURA) return; // se limpió o cambió el cliente mientras se leía
+    const d = (r.data || {}).datos;
+    if (!d) throw new Error((r.data || {}).error || 'Sin datos');
+    const avisos = (d.advertencias || []).slice();
+    const validas = (d.facturas || []).filter(f => f.es_vehiculo !== false);
+    if (!validas.length) { st.innerHTML = '❌ No se reconoció una factura de vehículo. No se llenó ningún campo.' + _listaAvisos(avisos); return; }
+    FACTURAS_LEIDAS.push(...validas);
+    _llenarVehiculos(validas, avisos);
+    const totales = validas.filter(f => f.total).map(f => `folio ${f.folio || '?'}: $${Number(f.total).toLocaleString('es-MX', { minimumFractionDigits: 2 })}`);
+    st.innerHTML = `✅ <strong>Datos cargados de ${validas.length} factura(s). Revísalos contra el original.</strong><br>El valor comercial lo capturas tú${totales.length ? ' (importe facturado, solo referencia: ' + _escH(totales.join('; ')) + ')' : ''}.` + _listaAvisos(avisos);
+    revisarExpediente();
+  } catch (e) {
+    if (turno === LECTURA_FACTURA) st.innerHTML = '❌ No se pudo leer: ' + _escH(e.message || e) + '. Captura los datos a mano.';
+  }
+}
+function _listaAvisos(a) { return a.length ? '<ul style="margin:4px 0 0 16px; color:#B45309;">' + a.map(x => '<li>' + _escH(x) + '</li>').join('') + '</ul>' : ''; }
+
+// Un vehículo por NIV. Solo llena campos vacíos; nunca sobrescribe lo capturado
+function _llenarVehiculos(facturas, avisos) {
+  const grupos = new Map();
+  facturas.forEach(f => {
+    const n = _niv(f.niv);
+    if (!n) { avisos.push(`La factura ${f.folio || ''} no tiene NIV legible: no se usó para llenar campos.`); return; }
+    if (!grupos.has(n)) grupos.set(n, []);
+    grupos.get(n).push(f);
+  });
+  const id = { marca: 'vehMarca', modelo: 'vehModelo', anio: 'vehAnio', color: 'vehColor', niv: 'vehNiv', motor: 'vehMotor', placas: 'vehPlacas' };
+  grupos.forEach((lista, niv) => {
+    lista.sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')));
+    const principal = k => document.getElementById(k);
+    let box = [...document.querySelectorAll('#vehiculosExtra .veh-extra')].find(x => _niv(x.querySelector('[data-v="niv"]').value) === niv);
+    const nivP = _niv(principal('vehNiv').value);
+    let esPrincipal = !box && (nivP === niv || (!nivP && !principal('vehFactura').value && !principal('vehMarca').value));
+    if (!box && !esPrincipal) { agregarVehiculo(); box = document.getElementById('vehiculosExtra').lastElementChild; }
+    const campo = k => esPrincipal ? principal(id[k]) : box.querySelector(`[data-v="${k}"]`);
+    Object.keys(id).forEach(k => {
+      const valor = k === 'niv' ? niv : (lista.map(f => f[k]).filter(Boolean).pop() || ''), el = campo(k);
+      if (!valor) return;
+      if (!el.value) el.value = valor;
+      else if (_niv(el.value) !== _niv(valor)) avisos.push(`${k.toUpperCase()}: capturado "${el.value}" y la factura dice "${valor}". Se conservó lo capturado.`);
+    });
+    lista.forEach(f => _ponerFactura(esPrincipal ? null : box, f));
+  });
+}
+function _ponerFactura(box, f) {
+  const folio = String(f.folio || ''), emisor = f.emisor || '', fecha = /^\d{4}-\d{2}-\d{2}$/.test(f.fecha) ? f.fecha : '';
+  const cont = box ? box.querySelector('[data-facturas]') : document.getElementById('vehFacturasExtra');
+  const filas = () => [...cont.querySelectorAll('.veh-factura')];
+  const folios = filas().map(r => r.querySelector('[data-f="folio"]').value);
+  if (!box) folios.push(document.getElementById('vehFactura').value);
+  if (folio && folios.includes(folio)) return;
+  const set = (el, v) => { if (!el.value) el.value = v; };
+  if (!box && !document.getElementById('vehFactura').value) {
+    set(document.getElementById('vehFactura'), folio); set(document.getElementById('vehEmisor'), emisor); set(document.getElementById('vehFechaFactura'), fecha);
+    return;
+  }
+  let fila = filas().find(r => !r.querySelector('[data-f="folio"]').value);
+  if (!fila) { agregarFactura(cont); fila = cont.lastElementChild; }
+  set(fila.querySelector('[data-f="folio"]'), folio); set(fila.querySelector('[data-f="emisor"]'), emisor); set(fila.querySelector('[data-f="fecha"]'), fecha);
+}
+
+// Detecta lo que falta o no cuadra y dice cómo resolverlo
+function revisarExpediente() {
+  const box = document.getElementById('calc_revision'); if (!box) return;
+  const D = obtenerDatosLegales(), p = [], vacio = v => !v || /^_+$/.test(v);
+  if (vacio(D.cliente)) p.push('Falta el nombre del cliente.');
+  if (vacio(D.rfc)) p.push('Falta el RFC: carga la Constancia de Situación Fiscal.');
+  if (vacio(D.curp)) p.push('Falta la CURP: carga la INE.');
+  if (vacio(D.ine)) p.push('Falta el número de identificación.');
+  if (!D.domCalle) p.push('Falta el domicilio del cliente.');
+  if (!(D.monto > 0) || !(D.plazo > 0)) p.push('Captura monto y plazo.');
+  if (!ANEXOS_CALC.ident.length) p.push('Falta anexar INE / Constancia (Anexo B).');
+  if (/APODERADO LEGAL/.test(_norm(D.axioRepresentante))) p.push('Falta el nombre del apoderado de AXIO.');
+  if (vacio(D.axioEscritura)) p.push('Falta el número de escritura de AXIO.');
+  if (D.tipoGarantia === 'auto') {
+    const lista = _vehiculos(D);
+    if (!ANEXOS_CALC.factura.length) p.push('Falta anexar la factura (Anexo C).');
+    let comercial = 0;
+    lista.forEach((v, i) => {
+      const n = lista.length > 1 ? `Vehículo ${i + 1}: ` : '';
+      const faltan = [['marca', 'marca'], ['modelo', 'modelo'], ['anio', 'año'], ['motor', 'motor'], ['placas', 'placas (tómalas de la tarjeta de circulación)'], ['factura', 'folio de factura'], ['valor', 'valor comercial (consulta la Guía EBC)']].filter(([k]) => !v[k]).map(x => x[1]);
+      if (faltan.length) p.push(n + 'falta ' + faltan.join(', ') + '.');
+      if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(v.niv || '')) p.push(n + 'el NIV debe tener 17 caracteres, sin I, O ni Q.');
+      comercial += Number(v.valor) || 0;
+      const ultima = FACTURAS_LEIDAS.filter(f => _niv(f.niv) === v.niv).sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || ''))).pop();
+      if (ultima && !vacio(D.cliente)) {
+        const palabras = t => _norm(t).split(' ').sort().join(' ');
+        const mismoRfc = ultima.receptor_rfc && !vacio(D.rfc) && _niv(ultima.receptor_rfc) === _niv(D.rfc);
+        if (!mismoRfc && palabras(ultima.receptor_nombre) !== palabras(D.cliente))
+          p.push(n + `la factura más reciente está a nombre de "${ultima.receptor_nombre || 'no legible'}", no del cliente. Pide la factura endosada o refacturada a su nombre antes de firmar.`);
+      }
+    });
+    if (comercial && D.monto * 2 > comercial + 0.005) p.push(`La garantía no cumple 2 a 1: el crédito máximo es $${(comercial / 2).toLocaleString('es-MX', { minimumFractionDigits: 2 })}.`);
+    if (/CASAD/.test(_norm(D.estadoCivil))) p.push('Cliente casado: recaba la firma del cónyuge.');
+  }
+  box.innerHTML = p.length ? `<strong>⚠️ ${p.length} punto(s) por resolver:</strong>` + _listaAvisos(p) : '✅ <strong>Expediente completo según las revisiones automáticas.</strong>';
 }
 function _validarGarantia(D) {
   if (D.tipoGarantia !== 'auto') return true;

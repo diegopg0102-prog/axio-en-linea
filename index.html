@@ -2305,7 +2305,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
               <input type="text" id="vehPlacas">
             </div>
             <div class="form-group">
-              <label>Valor pactado ($)</label>
+              <label>Valor comercial ($) · mínimo 2 a 1 contra el crédito</label>
               <input type="number" id="vehValor">
             </div>
             <div class="form-group">
@@ -2329,7 +2329,11 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
               <input type="text" id="vehResguardo">
             </div>
             <div class="form-group full">
-              <label>Facturas del vehículo (PDF o imagen, puedes elegir varias) · Anexo C</label>
+              <div id="vehiculosExtra"></div>
+              <button type="button" class="btn" onclick="agregarVehiculo()">🚗 Agregar otro vehículo</button>
+            </div>
+            <div class="form-group full">
+              <label>Facturas de todos los vehículos (PDF o imagen, puedes elegir varias) · Anexo C</label>
               <input type="file" id="calc_facturaArchivos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple>
             </div>
             </div>
@@ -6460,6 +6464,7 @@ function obtenerDatosLegales() {
     incluirT1: chk('toggleT1'),
     incluirT2: chk('toggleT2'),
     versionContrato: 2,
+    aforo2a1: true,
     tipoGarantia: v('tipoGarantia') || 'sin',
     vehiculo: v('tipoGarantia') === 'auto' ? {
       marca: v('vehMarca'), modelo: v('vehModelo'), anio: v('vehAnio'), color: v('vehColor'),
@@ -6467,6 +6472,7 @@ function obtenerDatosLegales() {
       factura: v('vehFactura'), emisor: v('vehEmisor'), fechaFactura: v('vehFechaFactura'), facturasExtra: _leerFacturasExtra(),
       valor: parseFloat(v('vehValor')) || 0, resguardo: v('vehResguardo')
     } : null,
+    vehiculosExtra: v('tipoGarantia') === 'auto' ? _leerVehiculosExtra() : [],
   };
 }
 
@@ -6602,7 +6608,8 @@ async function exportarContrato(datosOverride, tablaOverride) {
   const veh = D.vehiculo || {};
   const casado = /casad/i.test(D.estadoCivil || '');
   const $f = n => '$' + (Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const descVeh = `marca ${veh.marca || '______'}, submarca/modelo ${veh.modelo || '______'}, año-modelo ${veh.anio || '____'}, color ${veh.color || '______'}, número de identificación vehicular (NIV) ${veh.niv || '_________________'}, número de motor ${veh.motor || '______'}, placas ${veh.placas || '______'}, amparado por ${_textoFacturas(veh)}`;
+  const listaVeh = _vehiculos(D), varios = listaVeh.length > 1;
+  const descVeh = _descVehiculos(listaVeh);
 
   writeP('I. DECLARA "EL ACREDITANTE", POR CONDUCTO DE SU REPRESENTANTE LEGAL:', { bold: true, gap: 4 });
   writeP(`a) Que es una sociedad mercantil legalmente constituida conforme a las leyes de los Estados Unidos Mexicanos, según consta en la escritura pública ${D.axioEscritura}.`);
@@ -6620,7 +6627,9 @@ async function exportarContrato(datosOverride, tablaOverride) {
   writeP('g) Que no se encuentra en concurso mercantil ni en condición alguna que afecte el cumplimiento del crédito, y que no existe juicio o embargo pendiente que comprometa su patrimonio.');
   writeP(`h) Que el crédito tendrá el siguiente destino lícito: ${D.destino}.`);
   if (esAuto) {
-    writeP(`i) Que es el único y legítimo propietario y poseedor del vehículo ${descVeh} (en lo sucesivo "EL VEHÍCULO"), cuya factura se agrega como ANEXO "C".`);
+    writeP(varios
+      ? `i) Que es el único y legítimo propietario y poseedor de los siguientes vehículos: ${descVeh} (en lo sucesivo, ${DEF_VARIOS}), cuyas facturas se agregan como ANEXO "C".`
+      : `i) Que es el único y legítimo propietario y poseedor del vehículo ${descVeh} (en lo sucesivo "EL VEHÍCULO"), cuya factura se agrega como ANEXO "C".`);
     writeP('j) Que EL VEHÍCULO es de origen lícito, no tiene reporte de robo, y se encuentra libre de gravámenes, embargos, arrendamientos, reservas de dominio, adeudos fiscales y limitaciones de dominio.');
     if (casado) writeP('k) Que su cónyuge conoce y consiente la constitución de la prenda, firmando al calce para constancia.');
   }
@@ -6649,11 +6658,11 @@ async function exportarContrato(datosOverride, tablaOverride) {
 
   const clausulasPrenda = !esAuto ? [] : [
     { title: 'PRENDA SIN TRANSMISIÓN DE POSESIÓN',
-      text: `En garantía del pago de todas las obligaciones de este contrato (capital, intereses ordinarios y moratorios, IVA, comisiones, gastos y costas), "EL ACREDITADO" constituye en primer lugar y grado, a favor de "EL ACREDITANTE", PRENDA SIN TRANSMISIÓN DE POSESIÓN sobre EL VEHÍCULO ${descVeh}, en términos de los artículos 346 a 380 de la LGTOC. La prenda se extiende a sus accesorios, frutos, indemnizaciones de seguro y al producto de cualquier enajenación, y subsistirá íntegra hasta la liquidación total del adeudo. "EL ACREDITADO" conserva la posesión material como depositario, sin contraprestación y a su costa, en ${veh.resguardo || D.domCliente}.` },
+      text: `En garantía del pago de todas las obligaciones de este contrato (capital, intereses ordinarios y moratorios, IVA, comisiones, gastos y costas), "EL ACREDITADO" constituye en primer lugar y grado, a favor de "EL ACREDITANTE", PRENDA SIN TRANSMISIÓN DE POSESIÓN sobre EL VEHÍCULO ${descVeh}, en términos de los artículos 346 a 380 de la LGTOC. La prenda se extiende a sus accesorios, frutos, indemnizaciones de seguro y al producto de cualquier enajenación, y subsistirá íntegra hasta la liquidación total del adeudo.${varios ? ' Cada uno de los vehículos garantiza la totalidad del adeudo.' : ''} "EL ACREDITADO" conserva la posesión material como depositario, sin contraprestación y a su costa, en ${veh.resguardo || D.domCliente}.` },
     { title: 'OBLIGACIONES SOBRE EL VEHÍCULO',
       text: `"EL ACREDITADO" se obliga a: a) conservar EL VEHÍCULO en buen estado y usarlo lícitamente; b) no venderlo, cederlo, arrendarlo, prestarlo de forma permanente, gravarlo, desmantelarlo ni sacarlo del país sin autorización escrita de "EL ACREDITANTE"; c) mantener durante toda la vigencia un seguro de cobertura amplia con "EL ACREDITANTE" como beneficiario preferente y entregarle la póliza; d) pagar tenencia, derechos, verificación y multas; e) entregar en custodia a "EL ACREDITANTE" la factura original y el duplicado de la llave, que se devolverán al liquidarse el crédito; f) permitir la inspección de EL VEHÍCULO e informar su ubicación; g) permitir la instalación y conservar en funcionamiento un dispositivo de localización, consintiendo el tratamiento de los datos de ubicación para la protección y recuperación de la garantía; y h) avisar dentro de las 24 horas siguientes cualquier robo, siniestro, embargo o aseguramiento.` },
     { title: 'VALOR DEL VEHÍCULO Y AVALÚO',
-      text: `Las partes atribuyen a EL VEHÍCULO un valor inicial de ${$f(veh.valor)} M.N. Para los efectos del artículo 1414 bis del Código de Comercio, convienen que, al momento de la ejecución, su valor será el precio de compra que para el mismo tipo, versión y año-modelo señale la Guía EBC (Libro Azul) vigente, ajustado por el estado físico y kilometraje que se hagan constar al recibirlo. Si no pudiere determinarse así, lo fijará un corredor público o perito valuador autorizado, distinto de "EL ACREDITANTE", que este designe de entre los registrados en la Ciudad de México, con cargo a "EL ACREDITADO".` },
+      text: `Las partes atribuyen a EL VEHÍCULO un valor inicial de ${_textoValores(listaVeh)}. Para los efectos del artículo 1414 bis del Código de Comercio, convienen que, al momento de la ejecución, su valor será el precio de compra que para el mismo tipo, versión y año-modelo señale la Guía EBC (Libro Azul) vigente, ajustado por el estado físico y kilometraje que se hagan constar al recibirlo. Si no pudiere determinarse así, lo fijará un corredor público o perito valuador autorizado, distinto de "EL ACREDITANTE", que este designe de entre los registrados en la Ciudad de México, con cargo a "EL ACREDITADO".${_textoAforo(D)}` },
     { title: 'EJECUCIÓN DE LA GARANTÍA',
       text: `Vencido el crédito, "EL ACREDITANTE" podrá, a su elección: (i) iniciar el procedimiento extrajudicial de los artículos 1414 bis a 1414 bis 6 del Código de Comercio, mediante requerimiento formal de entrega por fedatario público, obligándose "EL ACREDITADO" a entregar en ese mismo acto EL VEHÍCULO, sus llaves y documentos a "EL ACREDITANTE" o a la persona que este designe; (ii) promover el juicio de ejecución de los artículos 1414 bis 7 y siguientes, solicitando los medios de apremio y medidas de aseguramiento que procedan; o (iii) ejercer la acción cambiaria o cualquier otra que corresponda. La aplicación del valor de EL VEHÍCULO, la adjudicación o venta, la entrega de remanentes y el cobro del saldo insoluto se sujetarán al artículo 1414 bis 17 y demás aplicables del mismo Código.` },
     { title: 'RATIFICACIÓN E INSCRIPCIÓN DE LA PRENDA',
@@ -11806,7 +11815,7 @@ function _agregarAnexos(tipo, files) {
   on('calc_facturaArchivos', el => { _agregarAnexos('factura', [...el.files]); el.value = ''; });
   on('tipoGarantia', el => { document.getElementById('vehiculoBox').style.display = el.value === 'auto' ? '' : 'none'; });
 })();
-function agregarFactura() {
+function agregarFactura(cont) {
   const fila = document.createElement('div');
   fila.className = 'veh-factura';
   fila.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;';
@@ -11814,13 +11823,57 @@ function agregarFactura() {
     '<input type="text" data-f="emisor" placeholder="Emisor" style="flex:2; min-width:160px;">' +
     '<input type="date" data-f="fecha" style="flex:1; min-width:130px;">' +
     '<button type="button" class="btn" onclick="this.parentNode.remove()">Quitar</button>';
-  document.getElementById('vehFacturasExtra').appendChild(fila);
+  (cont || document.getElementById('vehFacturasExtra')).appendChild(fila);
 }
-function _leerFacturasExtra() {
-  return [...document.querySelectorAll('#vehFacturasExtra .veh-factura')].map(f => {
+function _leerFacturasExtra(cont) {
+  return [...(cont || document.getElementById('vehFacturasExtra')).querySelectorAll('.veh-factura')].map(f => {
     const g = k => f.querySelector(`[data-f="${k}"]`).value.trim();
     return { folio: g('folio'), emisor: g('emisor'), fecha: g('fecha') };
   }).filter(x => x.folio || x.emisor || x.fecha);
+}
+function agregarVehiculo() {
+  const box = document.createElement('div');
+  box.className = 'veh-extra';
+  box.style.cssText = 'border:1px solid #86B89A; border-radius:8px; padding:10px; margin-bottom:10px;';
+  const campo = (k, t, tipo) => `<input type="${tipo || 'text'}" data-v="${k}" placeholder="${t}" style="flex:1; min-width:140px;">`;
+  box.innerHTML = '<strong>Vehículo adicional</strong><div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;">' +
+    campo('marca', 'Marca') + campo('modelo', 'Modelo') + campo('anio', 'Año', 'number') + campo('color', 'Color') +
+    campo('niv', 'NIV (17 caracteres)') + campo('motor', 'Núm. de motor') + campo('placas', 'Placas') + campo('valor', 'Valor comercial ($)', 'number') +
+    '</div><div data-facturas></div>' +
+    '<button type="button" class="btn" data-add>➕ Agregar otra factura</button> <button type="button" class="btn" data-del>Quitar vehículo</button>';
+  const facturas = box.querySelector('[data-facturas]');
+  box.querySelector('[data-add]').onclick = () => agregarFactura(facturas);
+  box.querySelector('[data-del]').onclick = () => box.remove();
+  agregarFactura(facturas);
+  document.getElementById('vehiculosExtra').appendChild(box);
+}
+function _leerVehiculosExtra() {
+  return [...document.querySelectorAll('#vehiculosExtra .veh-extra')].map(box => {
+    const g = k => box.querySelector(`[data-v="${k}"]`).value.trim();
+    const [f = {}, ...resto] = _leerFacturasExtra(box.querySelector('[data-facturas]'));
+    return { marca: g('marca'), modelo: g('modelo'), anio: g('anio'), color: g('color'), niv: g('niv').toUpperCase(),
+      motor: g('motor'), placas: g('placas').toUpperCase(), valor: parseFloat(g('valor')) || 0,
+      factura: f.folio || '', emisor: f.emisor || '', fechaFactura: f.fecha || '', facturasExtra: resto };
+  }).filter(x => x.marca || x.modelo || x.niv || x.factura || x.valor);
+}
+function _vehiculos(D) { return [D.vehiculo || {}, ...(D.vehiculosExtra || [])]; }
+function _descVehiculo(v) {
+  return `marca ${v.marca || '______'}, submarca/modelo ${v.modelo || '______'}, año-modelo ${v.anio || '____'}, color ${v.color || '______'}, número de identificación vehicular (NIV) ${v.niv || '_________________'}, número de motor ${v.motor || '______'}, placas ${v.placas || '______'}, amparado por ${_textoFacturas(v)}`;
+}
+function _descVehiculos(lista) {
+  if (lista.length === 1) return _descVehiculo(lista[0]);
+  return lista.map((v, i) => `(${i + 1}) ${_descVehiculo(v)}`).join('; ');
+}
+function _textoValores(lista) {
+  const m = n => '$' + (Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 });
+  if (lista.length === 1) return m(lista[0].valor) + ' M.N.';
+  return `${m(lista.reduce((a, v) => a + (Number(v.valor) || 0), 0))} M.N. en conjunto (${lista.map((v, i) => `vehículo ${i + 1}: ${m(v.valor)}`).join('; ')})`;
+}
+const DEF_VARIOS = 'conjunta e individualmente, "EL VEHÍCULO"';
+// Garantía 2 a 1. Solo aplica a créditos capturados con esta regla (no altera reimpresiones anteriores)
+function _textoAforo(D) {
+  if (!D.aforo2a1) return '';
+  return ' Las garantías se toman en proporción de 2 a 1, es decir, por el 50% (cincuenta por ciento) de su valor comercial, por lo que el valor comercial conjunto de la garantía es al otorgamiento de cuando menos el doble del capital del crédito. Este porcentaje mide la cobertura de la garantía y no constituye el precio de EL VEHÍCULO para su ejecución, venta o dación en pago, que se determinará conforme al método de avalúo pactado, entregándose a "EL ACREDITADO" el remanente que le corresponda.';
 }
 function _textoFacturas(v) {
   const lista = [{ folio: v.factura, emisor: v.emisor, fecha: v.fechaFactura }, ...(v.facturasExtra || [])];
@@ -11830,13 +11883,23 @@ function _textoFacturas(v) {
 }
 function _validarGarantia(D) {
   if (D.tipoGarantia !== 'auto') return true;
-  const v = D.vehiculo || {}, faltan = [];
-  if (!v.marca) faltan.push('Marca');
-  if (!v.modelo) faltan.push('Modelo');
-  if (!v.anio) faltan.push('Año');
-  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(v.niv || '')) faltan.push('NIV de 17 caracteres');
-  if (!v.factura || (v.facturasExtra || []).some(f => !f.folio)) faltan.push('Folio de cada factura');
-  if (!v.valor) faltan.push('Valor pactado');
+  const faltan = [], lista = _vehiculos(D);
+  lista.forEach((v, i) => {
+    const n = lista.length > 1 ? `Vehículo ${i + 1}: ` : '';
+    if (!v.marca) faltan.push(n + 'Marca');
+    if (!v.modelo) faltan.push(n + 'Modelo');
+    if (!v.anio) faltan.push(n + 'Año');
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(v.niv || '')) faltan.push(n + 'NIV de 17 caracteres');
+    if (!v.factura || (v.facturasExtra || []).some(f => !f.folio)) faltan.push(n + 'Folio de cada factura');
+    if (!v.valor) faltan.push(n + 'Valor comercial');
+    if (v.niv && lista.findIndex(x => x.niv === v.niv) < i) faltan.push(n + 'NIV repetido');
+  });
+  const comercial = lista.reduce((a, v) => a + (Number(v.valor) || 0), 0), capital = Number(D.monto) || 0;
+  if (!faltan.length && D.aforo2a1 && capital * 2 > comercial + 0.005) {
+    const m = n => '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 2 });
+    alert(`La garantía no cumple 2 a 1.\n\nCrédito: ${m(capital)}\nValor comercial requerido: ${m(capital * 2)}\nValor comercial capturado: ${m(comercial)}\n\nReduce el monto (máximo ${m(comercial / 2)}) o agrega otra garantía.`);
+    return false;
+  }
   if (faltan.length) { alert('Para el contrato con garantía automotriz falta:\n• ' + faltan.join('\n• ')); return false; }
   return true;
 }
@@ -12068,10 +12131,6 @@ function reimprimirTablaAmortizacion() {
 }
 
 // ===== Documentos de la garantía automotriz =====
-function _textoVehiculo(D) {
-  const v = D.vehiculo || {};
-  return `marca ${v.marca || '______'}, submarca/modelo ${v.modelo || '______'}, año-modelo ${v.anio || '____'}, color ${v.color || '______'}, NIV ${v.niv || '_________________'}, motor ${v.motor || '______'}, placas ${v.placas || '______'}, amparado por ${_textoFacturas(v)}`;
-}
 function _documentoSimple(titulo, D, bloques, firmas) {
   const doc = new window.jspdf.jsPDF({ unit: 'pt', format: 'letter' });
   const pw = doc.internal.pageSize.width, ph = doc.internal.pageSize.height, W = pw - 100;
@@ -12106,9 +12165,9 @@ function _actaDepositaria(D) {
   if (D.incluirT1) firmas.push('TESTIGO 1');
   if (D.incluirT2) firmas.push('TESTIGO 2');
   return _documentoSimple('ANEXO "D" · DEPOSITARÍA Y ENTREGA', D, [
-    `Acta que forma parte del contrato de crédito núm. ${D.numCredito}, firmada en ${D.lugarFirma} el ${fechaLargaEs(D.fechaContrato)} por C. ${D.cliente} ("EL ACREDITADO") respecto del vehículo ${_textoVehiculo(D)} ("EL VEHÍCULO"), dado en prenda sin transmisión de posesión a favor de GRUPO FINANCIERO AXIO, S.A.P.I. DE C.V. ("EL ACREDITANTE").`,
+    `Acta que forma parte del contrato de crédito núm. ${D.numCredito}, firmada en ${D.lugarFirma} el ${fechaLargaEs(D.fechaContrato)} por C. ${D.cliente} ("EL ACREDITADO") respecto ${_vehiculos(D).length > 1 ? 'de los vehículos' : 'del vehículo'} ${_descVehiculos(_vehiculos(D))} (${_vehiculos(D).length > 1 ? DEF_VARIOS : '"EL VEHÍCULO"'}), en prenda sin transmisión de posesión a favor de GRUPO FINANCIERO AXIO, S.A.P.I. DE C.V. ("EL ACREDITANTE").`,
     `1. DEPOSITARÍA. "EL ACREDITADO" reconoce que EL VEHÍCULO está afecto en prenda, que lo conserva como depositario, sin retribución, y que lo resguardará en ${v.resguardo || D.domCliente}.`,
-    `2. VALOR Y AVALÚO. Reconoce un valor inicial de $${(Number(v.valor) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} M.N. y acepta el método de avalúo pactado en el contrato.`,
+    `2. VALOR Y AVALÚO. Reconoce un valor inicial de ${_textoValores(_vehiculos(D))} y acepta el método de avalúo pactado en el contrato.${_textoAforo(D)}`,
     '3. COMPROMISO DE ENTREGA. Vencido el crédito y requerido por fedatario público, entregará EL VEHÍCULO, sus llaves, tarjeta de circulación y demás documentos en ese mismo acto o, si EL VEHÍCULO no se encontrare en el lugar, dentro de las 24 (veinticuatro) horas siguientes, a "EL ACREDITANTE" o a quien este designe.',
     '4. LOCALIZACIÓN E INSPECCIÓN. Informará la ubicación de EL VEHÍCULO cuando se le solicite, permitirá su inspección y mantendrá en funcionamiento el dispositivo de localización.',
     '5. ADVERTENCIA. Sabe que enajenar, gravar, ocultar o disponer de EL VEHÍCULO en términos no permitidos puede constituir delito conforme al artículo 380 de la Ley General de Títulos y Operaciones de Crédito y a los artículos 227 y 228 del Código Penal para la Ciudad de México.',
@@ -12116,12 +12175,12 @@ function _actaDepositaria(D) {
   ], firmas);
 }
 // Se firma únicamente cuando el cliente ya está en atraso (consentimiento posterior a la prenda)
-function exportarDacion(D) {
+function exportarDacion(D, lista = _vehiculos(D)) {
   const b = '______________';
   _documentoSimple('CONVENIO DE DACIÓN EN PAGO', D, [
     `Convenio que celebran en ${D.lugarFirma}, el ${b} de ${b} de ${b}, GRUPO FINANCIERO AXIO, S.A.P.I. DE C.V. ("EL ACREEDOR"), representada por ${D.axioRepresentante}, y C. ${D.cliente} ("EL DEUDOR").`,
     `PRIMERA. ANTECEDENTES Y ADEUDO. Las partes celebraron el contrato de crédito núm. ${D.numCredito} de fecha ${fechaLargaEs(D.fechaContrato)}, garantizado con prenda sin transmisión de posesión. "EL DEUDOR" reconoce encontrarse en incumplimiento y adeudar al día de hoy: capital $${b}, intereses ordinarios $${b}, intereses moratorios $${b}, IVA $${b} y gastos $${b}; total $${b}.`,
-    `SEGUNDA. DACIÓN EN PAGO. Con posterioridad a la constitución de la prenda, "EL DEUDOR" otorga por escrito su consentimiento expreso y transmite a "EL ACREEDOR" en pago la propiedad del vehículo ${_textoVehiculo(D)}, y "EL ACREEDOR" la acepta.`,
+    `SEGUNDA. DACIÓN EN PAGO. Con posterioridad a la constitución de la prenda, "EL DEUDOR" otorga por escrito su consentimiento expreso y transmite a "EL ACREEDOR" en pago la propiedad ${lista.length > 1 ? 'de los vehículos' : 'del vehículo'} ${_descVehiculos(lista)}, y "EL ACREEDOR" la acepta.${lista.length > 1 ? ' En este convenio, "el vehículo" comprende todos los aquí descritos, y el valor es el conjunto.' : ''}`,
     `TERCERA. VALOR Y EFECTOS. Las partes fijan al vehículo un valor de $${b}, determinado conforme al método de avalúo del contrato. El adeudo se extingue hasta por ese importe. Si hubiere saldo, subsiste a cargo de "EL DEUDOR" y sus garantes; si hubiere excedente, "EL ACREEDOR" lo entregará a "EL DEUDOR" dentro de los ${b} días siguientes.`,
     'CUARTA. ENTREGA. "EL DEUDOR" entrega en este acto el vehículo, sus llaves, factura original endosada, tarjeta de circulación y comprobantes de pago de tenencia y verificación, y realizará los trámites de cambio de propietario.',
     'QUINTA. DECLARACIÓN Y SANEAMIENTO. "EL DEUDOR" declara que el vehículo es de su propiedad, lícito y libre de gravámenes, adeudos y reportes, y responde del saneamiento para el caso de evicción y de los vicios ocultos, así como de multas y adeudos anteriores a la entrega.',
@@ -12136,7 +12195,10 @@ function reimprimirDacion() {
   const D = c.datos_legales;
   if (!D || D.tipoGarantia !== 'auto') { alert('Este crédito no tiene garantía automotriz.'); return; }
   if (!confirm('La dación en pago solo debe firmarse cuando el cliente ya está en atraso, nunca al otorgar el crédito.\n\n¿Generar el formato?')) return;
-  exportarDacion(D);
+  let lista = _vehiculos(D);
+  if (lista.length > 1) lista = lista.filter(v => confirm(`¿Incluir en la dación el ${v.marca} ${v.modelo} ${v.anio} (NIV ${v.niv})?\n\nAceptar = incluir · Cancelar = dejar fuera`));
+  if (!lista.length) return;
+  exportarDacion(D, lista);
 }
 
 function reimprimirContrato() {

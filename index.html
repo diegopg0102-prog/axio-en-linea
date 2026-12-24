@@ -553,6 +553,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
   <div class="tab" data-panel="gastos">💸 Gastos</div>
   <div class="tab" data-panel="inversionistas">🏦 Inversionistas</div>
   <div class="tab" data-panel="calculadora">🧮 Calculadora &amp; PDF</div>
+  <div class="tab" data-panel="documentos">📁 Documentos</div>
 </nav>
 
 <main class="content">
@@ -2021,6 +2022,13 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
   </div>
 
   <!-- ===== CALCULADORA ===== -->
+  <section class="panel" id="documentos">
+    <h2 style="margin:0 0 6px;">📁 Repositorio documental</h2>
+    <p style="font-size:13px; color:#64748B; margin:0 0 12px;">Una carpeta por crédito. Cada documento que se genera se guarda aquí automáticamente.</p>
+    <input type="text" id="docBuscar" placeholder="Buscar por núm. de crédito o cliente" oninput="renderDocumentos()" style="width:100%; max-width:420px; padding:8px 12px; margin-bottom:12px; border:1px solid #CBD5E1; border-radius:8px;">
+    <div id="docCarpetas"></div>
+  </section>
+
   <section class="panel" id="calculadora">
     <h2 class="section-title"><span class="icon">🧮</span> Calculadora de Amortización</h2>
 
@@ -8259,6 +8267,7 @@ ${liquidado ? '<div class="ok">✅ Crédito liquidado. ¡Gracias!</div>' : (c.di
   const a = document.createElement('a'); a.href = url;
   a.download = `EstadoCuenta_${c.num_credito}_${c.nombre_cliente.replace(/\s+/g,'_')}.html`;
   a.click();
+  axioArchivar(a.download, blob, c.num_credito);
   setTimeout(()=>URL.revokeObjectURL(url), 1000);
 }
 
@@ -11998,6 +12007,7 @@ async function _guardarContratoConAnexos(doc, D, anexos, nombre, docFinal) {
   if (errores.length) alert('No se pudieron anexar (archivo dañado o protegido con contraseña):\n• ' + errores.join('\n• '));
   const url = URL.createObjectURL(new Blob([await out.save()], { type: 'application/pdf' }));
   const link = document.createElement('a'); link.href = url; link.download = nombre; document.body.appendChild(link); link.click(); link.remove();
+  axioArchivar(nombre, await (await fetch(url)).blob(), D.numCredito);
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 // Guarda los anexos en el almacenamiento privado y devuelve sus referencias
@@ -13038,6 +13048,99 @@ function reimprimirAutorizacionBuro() {
     if (res.data && res.data.session) { await onAuthenticated(res.data.session.user); }
   });
 })();
+</script>
+
+<script>
+// ===== Repositorio documental: una carpeta por crédito en el almacenamiento privado =====
+const DOCS_BUCKET = 'axio-documentos';
+const _docSeguro = t => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9._-]/g, '_');
+let DOC_ABIERTA = null;
+
+// A qué crédito pertenece un archivo, según su nombre
+function _creditoDeArchivo(nombre) {
+  const nums = CARTERA.map(c => c.num_credito).concat((document.getElementById('numCredito') || {}).value || []);
+  return nums.filter(n => n && new RegExp('(^|[^A-Za-z0-9])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Za-z0-9])').test(nombre.replace(/_/g, ' ')))
+    .sort((a, b) => b.length - a.length)[0] || null;
+}
+async function axioArchivar(nombre, blob, numCredito) {
+  const num = numCredito && !/^_+$/.test(numCredito) ? numCredito : _creditoDeArchivo(nombre);
+  if (!num || !window.__axioSb || window.AXIO_ROL === 'consulta') return;
+  try {
+    const r = await window.__axioSb.storage.from(DOCS_BUCKET).upload(`${_docSeguro(num)}/${Date.now()}__${_docSeguro(nombre)}`, blob, { contentType: blob.type || 'application/pdf' });
+    if (r.error) throw r.error;
+  } catch (e) {
+    console.warn('Repositorio', e);
+    if (window.axioToast) window.axioToast('⚠️ El documento se descargó, pero no se guardó en el repositorio.');
+  }
+}
+// Todo PDF que se descarga con jsPDF se archiva también
+(function () {
+  if (!window.jspdf) return;
+  const Original = window.jspdf.jsPDF;
+  const Envuelto = function (...args) {
+    const doc = new Original(...args), guardar = doc.save;
+    doc.save = function (nombre, opciones) {
+      try { axioArchivar(nombre, doc.output('blob')); } catch (e) { console.warn('Repositorio', e); }
+      return guardar.call(doc, nombre, opciones);
+    };
+    return doc;
+  };
+  Object.assign(Envuelto, Original);
+  window.jspdf.jsPDF = Envuelto;
+})();
+function renderDocumentos() {
+  const cont = document.getElementById('docCarpetas'); if (!cont) return;
+  const q = (document.getElementById('docBuscar').value || '').toLowerCase();
+  const lista = CARTERA.filter(c => (c.num_credito + ' ' + c.nombre_cliente).toLowerCase().includes(q));
+  cont.innerHTML = lista.length ? '' : '<div style="color:#888;">No hay créditos que mostrar.</div>';
+  lista.forEach(c => {
+    const caja = document.createElement('div');
+    caja.style.cssText = 'border:1px solid #E2E8F0; border-radius:8px; margin-bottom:8px; background:#fff;';
+    const titulo = document.createElement('button');
+    titulo.type = 'button';
+    titulo.style.cssText = 'width:100%; text-align:left; background:none; border:0; padding:12px; cursor:pointer; font-size:14px;';
+    titulo.textContent = `${DOC_ABIERTA === c.num_credito ? '📂' : '📁'} ${c.num_credito} · ${c.nombre_cliente}`;
+    titulo.onclick = () => { DOC_ABIERTA = DOC_ABIERTA === c.num_credito ? null : c.num_credito; renderDocumentos(); };
+    caja.appendChild(titulo);
+    cont.appendChild(caja);
+    if (DOC_ABIERTA === c.num_credito) _abrirCarpeta(c, caja);
+  });
+}
+async function _abrirCarpeta(c, caja) {
+  const cuerpo = document.createElement('div');
+  cuerpo.style.cssText = 'padding:0 12px 12px 36px; font-size:13px; line-height:2;';
+  cuerpo.textContent = 'Cargando…';
+  caja.appendChild(cuerpo);
+  if (!window.__axioSb) { cuerpo.textContent = 'Se requiere conexión a la nube.'; return; }
+  const carpeta = _docSeguro(c.num_credito);
+  const r = await window.__axioSb.storage.from(DOCS_BUCKET).list(carpeta, { limit: 1000 });
+  if (r.error) { cuerpo.textContent = 'No se pudo abrir la carpeta: ' + r.error.message; return; }
+  const archivos = (r.data || []).map(f => {
+    const [marca, ...resto] = f.name.split('__');
+    return { grupo: 'Documentos generados', bucket: DOCS_BUCKET, path: carpeta + '/' + f.name, nombre: resto.join('__') || f.name, fecha: new Date(Number(marca) || 0) };
+  }).sort((a, b) => b.fecha - a.fecha)
+    .concat(((c.datos_legales || {}).anexos || []).map(a => ({ grupo: 'Identificación y facturas', bucket: ANEXOS_BUCKET, path: a.path, nombre: a.name })));
+  cuerpo.textContent = archivos.length ? '' : 'Aún no hay documentos. Los que generes a partir de ahora aparecerán aquí.';
+  let grupo = '';
+  archivos.forEach(f => {
+    if (f.grupo !== grupo) { grupo = f.grupo; const h = document.createElement('div'); h.style.fontWeight = '600'; h.textContent = grupo; cuerpo.appendChild(h); }
+    const fila = document.createElement('div');
+    const a = document.createElement('a');
+    a.href = '#'; a.textContent = '📄 ' + f.nombre;
+    a.onclick = async ev => { ev.preventDefault(); await _descargarDocumento(f); };
+    fila.appendChild(a);
+    if (f.fecha) fila.appendChild(document.createTextNode(' · ' + f.fecha.toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' })));
+    cuerpo.appendChild(fila);
+  });
+}
+async function _descargarDocumento(f) {
+  const r = await window.__axioSb.storage.from(f.bucket).download(f.path);
+  if (r.error) { alert('No se pudo descargar: ' + r.error.message); return; }
+  const url = URL.createObjectURL(r.data), link = document.createElement('a');
+  link.href = url; link.download = f.nombre; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+document.querySelector('.tab[data-panel="documentos"]').addEventListener('click', renderDocumentos);
 </script>
 
 <!-- ===== v9: PORTADA / PROTECTOR DE PANTALLA AXIO ===== -->

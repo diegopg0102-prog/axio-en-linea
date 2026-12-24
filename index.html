@@ -2314,7 +2314,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
               <input type="text" id="vehPlacas">
             </div>
             <div class="form-group">
-              <label>Valor comercial ($) · mínimo 2 a 1 contra el crédito</label>
+              <label>Valor comercial ($) · recomendado 2 a 1 contra el crédito</label>
               <input type="number" id="vehValor">
             </div>
             <div class="form-group">
@@ -6504,7 +6504,7 @@ function obtenerDatosLegales() {
     incluirT1: chk('toggleT1'),
     incluirT2: chk('toggleT2'),
     versionContrato: 2,
-    aforo2a1: true,
+    aforo2a1: v('tipoGarantia') !== 'auto' || monto * 2 <= (parseFloat(v('vehValor')) || 0) + _leerVehiculosExtra().reduce((a, x) => a + (Number(x.valor) || 0), 0) + 0.005,
     tipoGarantia: v('tipoGarantia') || 'sin',
     vehiculo: v('tipoGarantia') === 'auto' ? {
       marca: v('vehMarca'), modelo: v('vehModelo'), anio: v('vehAnio'), color: v('vehColor'),
@@ -11916,6 +11916,7 @@ function _textoValores(lista) {
 const DEF_VARIOS = 'conjunta e individualmente, "EL VEHÍCULO"';
 // Garantía 2 a 1. Solo aplica a créditos capturados con esta regla (no altera reimpresiones anteriores)
 function _textoAforo(D) {
+  if (D.aforo2a1 === false) return ' Las partes reconocen que el valor comercial de la garantía es inferior al doble del capital del crédito, por lo que la garantía no limita la responsabilidad de "EL ACREDITADO", quien responde además con la totalidad de sus bienes presentes y futuros por el saldo que no quede cubierto, en términos del artículo 2964 del Código Civil para la Ciudad de México. En la ejecución, su valor se determinará conforme al método de avalúo pactado, entregándose a "EL ACREDITADO" el remanente que en su caso le corresponda.';
   if (!D.aforo2a1) return '';
   return ' Las garantías se toman en proporción de 2 a 1, es decir, por el 50% (cincuenta por ciento) de su valor comercial, por lo que el valor comercial conjunto de la garantía es al otorgamiento de cuando menos el doble del capital del crédito. Este porcentaje mide la cobertura de la garantía y no constituye el precio de EL VEHÍCULO para su ejecución, venta o dación en pago, que se determinará conforme al método de avalúo pactado, entregándose a "EL ACREDITADO" el remanente que le corresponda.';
 }
@@ -12034,7 +12035,7 @@ function revisarExpediente() {
           p.push(n + `la factura más reciente está a nombre de "${ultima.receptor_nombre || 'no legible'}", no del cliente. Pide la factura endosada o refacturada a su nombre antes de firmar.`);
       }
     });
-    if (comercial && D.monto * 2 > comercial + 0.005) p.push(`La garantía no cumple 2 a 1: el crédito máximo es $${(comercial / 2).toLocaleString('es-MX', { minimumFractionDigits: 2 })}.`);
+    if (comercial && D.monto * 2 > comercial + 0.005) p.push(`Aviso: la garantía no cubre 2 a 1 (se cubriría hasta $${(comercial / 2).toLocaleString('es-MX', { minimumFractionDigits: 2 })}). Puedes emitir el contrato de todos modos.`);
     if (/CASAD/.test(_norm(D.estadoCivil))) p.push('Cliente casado: recaba la firma del cónyuge.');
   }
   box.innerHTML = p.length ? `<strong>⚠️ ${p.length} punto(s) por resolver:</strong>` + _listaAvisos(p) : '✅ <strong>Expediente completo según las revisiones automáticas.</strong>';
@@ -12053,12 +12054,11 @@ function _validarGarantia(D) {
     if (v.niv && lista.findIndex(x => x.niv === v.niv) < i) faltan.push(n + 'NIV repetido');
   });
   const comercial = lista.reduce((a, v) => a + (Number(v.valor) || 0), 0), capital = Number(D.monto) || 0;
-  if (!faltan.length && D.aforo2a1 && capital * 2 > comercial + 0.005) {
-    const m = n => '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 2 });
-    alert(`La garantía no cumple 2 a 1.\n\nCrédito: ${m(capital)}\nValor comercial requerido: ${m(capital * 2)}\nValor comercial capturado: ${m(comercial)}\n\nReduce el monto (máximo ${m(comercial / 2)}) o agrega otra garantía.`);
-    return false;
-  }
   if (faltan.length) { alert('Para el contrato con garantía automotriz falta:\n• ' + faltan.join('\n• ')); return false; }
+  if (D.aforo2a1 === false) {
+    const m = n => '$' + n.toLocaleString('es-MX', { minimumFractionDigits: 2 });
+    return confirm(`La garantía no cubre 2 a 1.\n\nCrédito: ${m(capital)}\nValor comercial capturado: ${m(comercial)}\nValor para cubrir 2 a 1: ${m(capital * 2)}\n\n¿Continuar de todos modos?`);
+  }
   return true;
 }
 // Devuelve la lista de anexos (bytes) o null si el usuario cancela

@@ -62,6 +62,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.0/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -2008,6 +2009,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
           <button class="btn btn-gold" style="width:100%;" onclick="reimprimirTablaAmortizacion()">📄 Tabla de Amortización</button>
           <button class="btn btn-primary" style="width:100%;" onclick="reimprimirContrato()">📜 Contrato</button>
           <button class="btn btn-primary" style="width:100%;" onclick="reimprimirPagare()">✍️ Pagaré</button>
+          <button class="btn btn-primary" style="width:100%;" onclick="reimprimirDacion()">🚗 Dación en pago (solo en atraso)</button>
           <button class="btn btn-primary" style="width:100%; background:#5B21B6;" onclick="reimprimirAutorizacionBuro()">🪪 Autorización de Buró</button>
         </div>
       </div>
@@ -2130,7 +2132,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
             <input type="file" id="calc_docArchivos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple style="flex:1; min-width:240px; font-size:12px;">
             <button type="button" id="calc_docBtn" class="btn btn-primary" style="padding:9px 14px; font-size:13px;" onclick="leerDocumentoCliente()">🔍 Leer y llenar datos</button>
           </div>
-          <div style="font-size:11px; color:#666; margin-top:6px;">Imagen o PDF. Puedes elegir varios a la vez (INE frente y reverso, y la Constancia). Revisa los datos antes de guardar.</div>
+          <div style="font-size:11px; color:#666; margin-top:6px;">Imagen o PDF. Puedes elegir varios a la vez (INE frente y reverso, y la Constancia). Revisa los datos antes de guardar. Lo que cargues aquí se agrega al contrato como Anexo B.</div>
           <div id="calc_docEstado" style="font-size:12px; margin-top:8px; line-height:1.5;"></div>
         </div>
         <div class="form-row">
@@ -2266,6 +2268,74 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
           </div>
         </details>
 
+        <div style="background:#ECFDF5; border:1px solid #A7F3D0; border-left:4px solid #047857; border-radius:8px; padding:12px 14px; margin-bottom:16px;">
+          <div style="font-size:13px; font-weight:700; color:var(--azul-marino); margin-bottom:8px;">🚗 Tipo de contrato y anexos</div>
+          <select id="tipoGarantia" style="max-width:340px;">
+            <option value="sin">Sin garantía automotriz</option>
+            <option value="auto">Con garantía automotriz (prenda del vehículo)</option>
+          </select>
+          <div id="vehiculoBox" style="display:none;">
+            <div class="form-row" style="margin-top:10px;">
+            <div class="form-group">
+              <label>Marca</label>
+              <input type="text" id="vehMarca">
+            </div>
+            <div class="form-group">
+              <label>Submarca / Modelo</label>
+              <input type="text" id="vehModelo">
+            </div>
+            <div class="form-group">
+              <label>Año-modelo</label>
+              <input type="number" id="vehAnio">
+            </div>
+            <div class="form-group">
+              <label>Color</label>
+              <input type="text" id="vehColor">
+            </div>
+            <div class="form-group">
+              <label>NIV (17 caracteres)</label>
+              <input type="text" id="vehNiv" maxlength="17">
+            </div>
+            <div class="form-group">
+              <label>Núm. de motor</label>
+              <input type="text" id="vehMotor">
+            </div>
+            <div class="form-group">
+              <label>Placas</label>
+              <input type="text" id="vehPlacas">
+            </div>
+            <div class="form-group">
+              <label>Valor pactado ($)</label>
+              <input type="number" id="vehValor">
+            </div>
+            <div class="form-group">
+              <label>Folio de factura</label>
+              <input type="text" id="vehFactura">
+            </div>
+            <div class="form-group">
+              <label>Emisor de la factura</label>
+              <input type="text" id="vehEmisor">
+            </div>
+            <div class="form-group">
+              <label>Fecha de factura</label>
+              <input type="date" id="vehFechaFactura">
+            </div>
+            <div class="form-group full">
+              <div id="vehFacturasExtra"></div>
+              <button type="button" class="btn" onclick="agregarFactura()">➕ Agregar otra factura</button>
+            </div>
+            <div class="form-group">
+              <label>Lugar de resguardo (vacío = domicilio)</label>
+              <input type="text" id="vehResguardo">
+            </div>
+            <div class="form-group full">
+              <label>Facturas del vehículo (PDF o imagen, puedes elegir varias) · Anexo C</label>
+              <input type="file" id="calc_facturaArchivos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple>
+            </div>
+            </div>
+          </div>
+          <div id="calc_anexosLista" style="font-size:12px; margin-top:8px; line-height:1.7;"></div>
+        </div>
         <details class="legal-section" open>
           <summary>🎚️ Activar firmantes en Contrato y Pagaré</summary>
           <p style="font-size: 12px; color: var(--gris-texto); margin: 8px 0 12px;">
@@ -3305,6 +3375,14 @@ function guardarCalculadoraEnCartera() {
 
   CARTERA.push(nuevo);
   refreshAll();
+  const pendientes = ['ident', 'factura'].flatMap(t => (t === 'factura' && nuevo.datos_legales.tipoGarantia !== 'auto') ? [] : ANEXOS_CALC[t].map(file => ({ tipo: t, file })));
+  if (pendientes.length) {
+    if (!window.__axioSb) alert('⚠️ Sin conexión a la nube: los anexos no se guardaron.');
+    else _subirAnexos(numCredito, pendientes).then(refs => {
+      const c = CARTERA.find(x => x.num_credito === numCredito);
+      if (c && c.datos_legales) { c.datos_legales.anexos = refs; refreshAll(); }
+    }).catch(e => alert('⚠️ El crédito se guardó, pero los anexos no: ' + (e.message || e)));
+  }
   alert(`✅ Crédito ${numCredito} guardado en la cartera.\n\n⚠️ Iniciará DESACTIVADO. Ve a la pestaña "Cartera" y actívalo cuando esté listo para contabilizarse en el dashboard.\n\n📎 Se guardó una copia de los datos legales y la tabla de amortización, por lo que podrás reimprimir el Contrato, Pagaré, Tabla y Autorización de Buró de este crédito en cualquier momento desde el botón 🖨️ de la pestaña "Cartera".`);
 }
 
@@ -6381,6 +6459,14 @@ function obtenerDatosLegales() {
     incluirAval: chk('toggleAval'),
     incluirT1: chk('toggleT1'),
     incluirT2: chk('toggleT2'),
+    versionContrato: 2,
+    tipoGarantia: v('tipoGarantia') || 'sin',
+    vehiculo: v('tipoGarantia') === 'auto' ? {
+      marca: v('vehMarca'), modelo: v('vehModelo'), anio: v('vehAnio'), color: v('vehColor'),
+      niv: v('vehNiv').toUpperCase(), motor: v('vehMotor'), placas: v('vehPlacas').toUpperCase(),
+      factura: v('vehFactura'), emisor: v('vehEmisor'), fechaFactura: v('vehFechaFactura'), facturasExtra: _leerFacturasExtra(),
+      valor: parseFloat(v('vehValor')) || 0, resguardo: v('vehResguardo')
+    } : null,
   };
 }
 
@@ -6433,7 +6519,606 @@ function pdfFooter(doc, pageNum, totalPages, numDoc) {
 // ============================================================
 // PDF: CONTRATO DE APERTURA DE CRÉDITO SIMPLE
 // ============================================================
-function exportarContrato(datosOverride) {
+async function exportarContrato(datosOverride, tablaOverride) {
+  const D = datosOverride || obtenerDatosLegales();
+  if (D.monto <= 0 || D.plazo <= 0) {
+    alert('Verifica monto y plazo antes de generar el contrato.');
+    return;
+  }
+  if (!datosOverride) { try { generarTabla(); } catch (e) { console.warn(e); } }
+  const tabla = tablaOverride || TABLA_ACTUAL;
+  if (!_validarGarantia(D)) return;
+  const anexos = await _reunirAnexos(D, !datosOverride);
+  if (anexos === null) return;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation:'portrait', unit:'pt', format:'letter' });
+  const pw = doc.internal.pageSize.width;
+  const ph = doc.internal.pageSize.height;
+  const M_LEFT = 50, M_RIGHT = 50, WIDTH = pw - M_LEFT - M_RIGHT;
+  let y = 90;
+
+  // Estado para paginación
+  const ensureSpace = (need) => {
+    if (y + need > ph - 60) {
+      doc.addPage();
+      pdfHeaderLegal(doc, 'CONTRATO DE APERTURA DE CRÉDITO SIMPLE');
+      y = 90;
+    }
+  };
+
+  const writeP = (text, opts = {}) => {
+    const size = opts.size || 9;
+    const bold = opts.bold || false;
+    const align = opts.align || 'justify';
+    const indent = opts.indent || 0;
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setFontSize(size);
+    doc.setTextColor(40,40,40);
+    const lines = doc.splitTextToSize(text, WIDTH - indent);
+    const lineH = size * 1.35;
+    ensureSpace(lines.length * lineH + 4);
+    lines.forEach(line => {
+      doc.text(line, M_LEFT + indent, y, { align: align === 'justify' ? 'justify' : align, maxWidth: WIDTH - indent });
+      y += lineH;
+    });
+    y += (opts.gap !== undefined ? opts.gap : 4);
+  };
+
+  const writeClausula = (titulo, texto) => {
+    doc.setFont('helvetica','normal'); doc.setFontSize(9);
+    ensureSpace(13 + doc.splitTextToSize(texto, WIDTH).length * 9 * 1.35 + 8); // título y texto juntos
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(15,36,68);
+    doc.text(titulo, M_LEFT, y);
+    y += 13;
+    writeP(texto, { size: 9, gap: 7 });
+  };
+
+  // Header inicial
+  pdfHeaderLegal(doc, 'CONTRATO DE APERTURA DE CRÉDITO SIMPLE');
+
+  // Marca/contrato núm
+  doc.setFontSize(8);
+  doc.setTextColor(120,120,120);
+  doc.text(`Núm. de Contrato: ${D.numCredito}    ·    Lugar y fecha: ${D.lugarFirma}, a ${fechaLargaEs(D.fechaContrato)}`, M_LEFT, y);
+  y += 18;
+
+  // Encabezado del contrato
+  writeP(
+    `CONTRATO DE APERTURA DE CRÉDITO SIMPLE QUE CELEBRAN POR UNA PARTE LA SOCIEDAD MERCANTIL DENOMINADA "GRUPO FINANCIERO AXIO", S.A.P.I. DE C.V., A QUIEN EN LO SUCESIVO Y PARA TODOS LOS EFECTOS LEGALES DEL PRESENTE INSTRUMENTO SE LE DENOMINARÁ COMO "EL ACREDITANTE", REPRESENTADA EN ESTE ACTO POR ${D.axioRepresentante.toUpperCase()}, EN SU CARÁCTER DE APODERADO LEGAL; Y POR LA OTRA PARTE EL/LA C. ${D.cliente.toUpperCase()}, A QUIEN EN LO SUCESIVO SE LE DENOMINARÁ COMO "EL ACREDITADO", AL TENOR DE LAS SIGUIENTES DECLARACIONES Y CLÁUSULAS:`,
+    { size: 9, bold: true, gap: 10 }
+  );
+
+  // DECLARACIONES
+  ensureSpace(20);
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(11);
+  doc.setTextColor(15,36,68);
+  doc.text('D E C L A R A C I O N E S', pw/2, y, { align: 'center' });
+  y += 16;
+
+  const esAuto = D.tipoGarantia === 'auto';
+  const veh = D.vehiculo || {};
+  const casado = /casad/i.test(D.estadoCivil || '');
+  const $f = n => '$' + (Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const descVeh = `marca ${veh.marca || '______'}, submarca/modelo ${veh.modelo || '______'}, año-modelo ${veh.anio || '____'}, color ${veh.color || '______'}, número de identificación vehicular (NIV) ${veh.niv || '_________________'}, número de motor ${veh.motor || '______'}, placas ${veh.placas || '______'}, amparado por ${_textoFacturas(veh)}`;
+
+  writeP('I. DECLARA "EL ACREDITANTE", POR CONDUCTO DE SU REPRESENTANTE LEGAL:', { bold: true, gap: 4 });
+  writeP(`a) Que es una sociedad mercantil legalmente constituida conforme a las leyes de los Estados Unidos Mexicanos, según consta en la escritura pública ${D.axioEscritura}.`);
+  writeP(`b) Que su Registro Federal de Contribuyentes es ${D.axioRfc}, y su domicilio se ubica en: ${D.axioDomicilio}.`);
+  writeP('c) Que entre su objeto social se encuentra el otorgamiento de créditos con recursos propios.');
+  writeP('d) Que su representante cuenta con facultades suficientes para celebrar el presente contrato, las cuales no le han sido revocadas ni limitadas.');
+
+  writeP('II. DECLARA "EL ACREDITADO", BAJO PROTESTA DE DECIR VERDAD:', { bold: true, gap: 4 });
+  writeP('a) Ser persona física, mayor de edad, de nacionalidad mexicana, con plena capacidad legal para obligarse.');
+  writeP(`b) Que sus datos generales son: nombre: ${D.cliente}; RFC: ${D.rfc}; CURP: ${D.curp}; estado civil: ${D.estadoCivil}; ocupación: ${D.ocupacion}; teléfono: ${D.telefono}; correo electrónico: ${D.email}.`);
+  writeP(`c) Que se identifica con: ${D.ine}, cuyo original exhibe para cotejo y cuya copia se agrega al presente como ANEXO "B".`);
+  writeP(`d) Que tiene su domicilio en: ${D.domCliente}, mismo que señala como domicilio convencional para requerimientos de pago, notificaciones, emplazamientos y embargo.`);
+  writeP('e) Que la información y documentos que ha proporcionado son auténticos y veraces, y que conoce que la falsedad en ellos puede dar lugar a responsabilidad civil y penal, incluido el delito de fraude.');
+  writeP('f) Que conoce y acepta las obligaciones que adquiere, así como la tabla de amortización que se agrega como ANEXO "A".');
+  writeP('g) Que no se encuentra en concurso mercantil ni en condición alguna que afecte el cumplimiento del crédito, y que no existe juicio o embargo pendiente que comprometa su patrimonio.');
+  writeP(`h) Que el crédito tendrá el siguiente destino lícito: ${D.destino}.`);
+  if (esAuto) {
+    writeP(`i) Que es el único y legítimo propietario y poseedor del vehículo ${descVeh} (en lo sucesivo "EL VEHÍCULO"), cuya factura se agrega como ANEXO "C".`);
+    writeP('j) Que EL VEHÍCULO es de origen lícito, no tiene reporte de robo, y se encuentra libre de gravámenes, embargos, arrendamientos, reservas de dominio, adeudos fiscales y limitaciones de dominio.');
+    if (casado) writeP('k) Que su cónyuge conoce y consiente la constitución de la prenda, firmando al calce para constancia.');
+  }
+
+  writeP('III. DECLARAN AMBAS PARTES:', { bold: true, gap: 4 });
+  writeP('Que se reconocen mutuamente la personalidad y capacidad con la que comparecen, que este contrato es de naturaleza mercantil, y que están de acuerdo en sujetarse a las siguientes:');
+
+  ensureSpace(20);
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(11);
+  doc.setTextColor(15,36,68);
+  doc.text('C L Á U S U L A S', pw/2, y, { align: 'center' });
+  y += 16;
+
+  const comisionMonto = D.monto * D.comisionApertura / 100;
+  const tasaTxt = (D.tasa*100).toFixed(2), moraTxt = (D.tasaMora*100).toFixed(2), ivaPct = (D.ivaRate*100).toFixed(0);
+
+  let textoOSAval = '';
+  if (D.incluirOS) {
+    textoOSAval += `El/la C. ${D.osNombre ? D.osNombre.toUpperCase() : '______________________'}, con RFC ${D.osRfc || '__________'}, CURP ${D.osCurp || '__________'}, identificación ${D.osIne || '__________'} y domicilio en ${D.osDom || '______________________'}, se constituye en OBLIGADO SOLIDARIO de "EL ACREDITADO", obligándose al pago total de todas las obligaciones derivadas de este contrato y del pagaré, en términos de los artículos 1987 y siguientes del Código Civil Federal, de aplicación supletoria. "EL ACREDITANTE" podrá exigir el pago total a cualquiera de los obligados o a todos a la vez. `;
+  }
+  if (D.incluirAval) {
+    textoOSAval += `El/la C. ${D.avalNombre ? D.avalNombre.toUpperCase() : '______________________'}, con RFC ${D.avalRfc || '__________'} y domicilio en ${D.avalDom || '______________________'}, suscribe el pagaré como AVAL, obligándose en términos de los artículos 109 a 116 y 174 de la Ley General de Títulos y Operaciones de Crédito (LGTOC).`;
+  }
+  let tituloOSAval = D.incluirOS && D.incluirAval ? 'OBLIGADO SOLIDARIO Y AVAL' : D.incluirOS ? 'OBLIGADO SOLIDARIO' : 'AVAL';
+
+  const clausulasPrenda = !esAuto ? [] : [
+    { title: 'PRENDA SIN TRANSMISIÓN DE POSESIÓN',
+      text: `En garantía del pago de todas las obligaciones de este contrato (capital, intereses ordinarios y moratorios, IVA, comisiones, gastos y costas), "EL ACREDITADO" constituye en primer lugar y grado, a favor de "EL ACREDITANTE", PRENDA SIN TRANSMISIÓN DE POSESIÓN sobre EL VEHÍCULO ${descVeh}, en términos de los artículos 346 a 380 de la LGTOC. La prenda se extiende a sus accesorios, frutos, indemnizaciones de seguro y al producto de cualquier enajenación, y subsistirá íntegra hasta la liquidación total del adeudo. "EL ACREDITADO" conserva la posesión material como depositario, sin contraprestación y a su costa, en ${veh.resguardo || D.domCliente}.` },
+    { title: 'OBLIGACIONES SOBRE EL VEHÍCULO',
+      text: `"EL ACREDITADO" se obliga a: a) conservar EL VEHÍCULO en buen estado y usarlo lícitamente; b) no venderlo, cederlo, arrendarlo, prestarlo de forma permanente, gravarlo, desmantelarlo ni sacarlo del país sin autorización escrita de "EL ACREDITANTE"; c) mantener durante toda la vigencia un seguro de cobertura amplia con "EL ACREDITANTE" como beneficiario preferente y entregarle la póliza; d) pagar tenencia, derechos, verificación y multas; e) entregar en custodia a "EL ACREDITANTE" la factura original y el duplicado de la llave, que se devolverán al liquidarse el crédito; f) permitir la inspección de EL VEHÍCULO e informar su ubicación; g) permitir la instalación y conservar en funcionamiento un dispositivo de localización, consintiendo el tratamiento de los datos de ubicación para la protección y recuperación de la garantía; y h) avisar dentro de las 24 horas siguientes cualquier robo, siniestro, embargo o aseguramiento.` },
+    { title: 'VALOR DEL VEHÍCULO Y AVALÚO',
+      text: `Las partes atribuyen a EL VEHÍCULO un valor inicial de ${$f(veh.valor)} M.N. Para los efectos del artículo 1414 bis del Código de Comercio, convienen que, al momento de la ejecución, su valor será el precio de compra que para el mismo tipo, versión y año-modelo señale la Guía EBC (Libro Azul) vigente, ajustado por el estado físico y kilometraje que se hagan constar al recibirlo. Si no pudiere determinarse así, lo fijará un corredor público o perito valuador autorizado, distinto de "EL ACREDITANTE", que este designe de entre los registrados en la Ciudad de México, con cargo a "EL ACREDITADO".` },
+    { title: 'EJECUCIÓN DE LA GARANTÍA',
+      text: `Vencido el crédito, "EL ACREDITANTE" podrá, a su elección: (i) iniciar el procedimiento extrajudicial de los artículos 1414 bis a 1414 bis 6 del Código de Comercio, mediante requerimiento formal de entrega por fedatario público, obligándose "EL ACREDITADO" a entregar en ese mismo acto EL VEHÍCULO, sus llaves y documentos a "EL ACREDITANTE" o a la persona que este designe; (ii) promover el juicio de ejecución de los artículos 1414 bis 7 y siguientes, solicitando los medios de apremio y medidas de aseguramiento que procedan; o (iii) ejercer la acción cambiaria o cualquier otra que corresponda. La aplicación del valor de EL VEHÍCULO, la adjudicación o venta, la entrega de remanentes y el cobro del saldo insoluto se sujetarán al artículo 1414 bis 17 y demás aplicables del mismo Código.` },
+    { title: 'RATIFICACIÓN E INSCRIPCIÓN DE LA PRENDA',
+      text: `"EL ACREDITADO" se obliga a ratificar su firma y contenido de este contrato ante fedatario público en la fecha que "EL ACREDITANTE" le señale, a más tardar dentro de los 5 (cinco) días hábiles siguientes a su firma, y autoriza la inscripción de la prenda en el Registro Único de Garantías Mobiliarias (RUG) antes o después de la entrega de los recursos, así como las anotaciones ante las autoridades vehiculares. Los gastos correrán a cargo de "EL ACREDITADO".` },
+    { title: 'RESPONSABILIDAD PENAL DEL DEPOSITARIO',
+      text: `"EL ACREDITADO" declara conocer que transmitir, gravar o afectar la propiedad o posesión de los bienes pignorados en términos distintos a los previstos en la ley se sanciona conforme al artículo 380 de la LGTOC, y que disponer de un bien sobre el que no se tiene libre disposición por un título a favor de tercero, o destruirlo u ocultarlo, puede constituir además los delitos previstos, entre otros, en los artículos 227 y 228 del Código Penal para la Ciudad de México y demás leyes aplicables. "EL ACREDITANTE" podrá denunciar los hechos sin perjuicio de las acciones civiles y mercantiles.` }
+  ];
+
+  const clausulas = [
+    { title: 'OBJETO Y MONTO DEL CRÉDITO',
+      text: `"EL ACREDITANTE" otorga a "EL ACREDITADO" un crédito simple por ${$f(D.monto)} M.N. (${D.montoLetra}), que se dispondrá en una sola exhibición mediante transferencia o depósito a la cuenta que "EL ACREDITADO" indique. El comprobante respectivo hará prueba plena entre las partes de la disposición del crédito. Este contrato se rige por los artículos 291 a 301 de la LGTOC y 75 y 78 del Código de Comercio.` },
+    { title: 'DESTINO DEL CRÉDITO',
+      text: `El crédito se destinará exclusivamente a: ${D.destino}. El destino distinto faculta a "EL ACREDITANTE" para dar por vencido anticipadamente el crédito.` },
+    D.grace > 0
+      ? { title: 'PLAZO, PERIODO DE GRACIA Y AMORTIZACIONES',
+          text: `El plazo es de ${D.totalPeriodos} ${D.freqPlural}: las primeras ${D.grace} constituyen un periodo de gracia en el que solo se pagan intereses ordinarios e IVA, y las siguientes ${D.plazo} incluyen capital, interés ordinario e IVA. El primer pago será el ${fechaLargaEs(D.fechaPrimerPago)} y el último el ${fechaLargaEs(D.fechaUlt)}, conforme al ANEXO "A".` }
+      : { title: 'PLAZO Y AMORTIZACIONES',
+          text: `El crédito se pagará en ${D.plazo} amortizaciones de carácter ${D.freq.toLowerCase()}, la primera el ${fechaLargaEs(D.fechaPrimerPago)} y la última el ${fechaLargaEs(D.fechaUlt)}, conforme al ANEXO "A".` },
+    { title: 'INTERÉS ORDINARIO',
+      text: (D.metodo === 'addon'
+        ? `"EL ACREDITADO" pagará un interés ordinario a la tasa anual fija del ${tasaTxt}% bajo la modalidad de interés global sobre capital inicial: su importe total se determina de origen multiplicando el capital por la tasa anual y por el plazo en años, y se prorratea en partes iguales entre las amortizaciones, sin disminuir conforme se paga el capital, lo que "EL ACREDITADO" declara comprender.`
+        : D.metodo === 'bullet'
+        ? `"EL ACREDITADO" pagará periódicamente un interés ordinario a la tasa anual fija del ${tasaTxt}% sobre el capital inicial, y el capital en una sola exhibición al vencimiento.`
+        : `"EL ACREDITADO" pagará sobre saldos insolutos un interés ordinario a la tasa anual fija del ${tasaTxt}%, dividida entre el número de periodos de pago que comprende un año, bajo el sistema de cuota fija.`) + ' Lo anterior en términos de los artículos 78 y 361 del Código de Comercio.' },
+    { title: 'INTERÉS MORATORIO',
+      text: `La falta de pago puntual generará, sin necesidad de requerimiento, un interés moratorio a la tasa anual del ${moraTxt}% sobre el saldo vencido y no pagado, por todo el tiempo que dure la mora, más IVA, en términos del artículo 362 del Código de Comercio. Con fundamento en el artículo 363 del mismo Código, las partes convienen que los intereses ordinarios vencidos y no pagados se capitalicen para efectos del cálculo del interés moratorio.` },
+    { title: 'IMPUESTO AL VALOR AGREGADO',
+      text: `"EL ACREDITADO" pagará el IVA a la tasa del ${ivaPct}% que se cause sobre intereses y comisiones, o la que esté vigente al momento del pago, conforme a la Ley del Impuesto al Valor Agregado. "EL ACREDITANTE" expedirá los comprobantes fiscales correspondientes.` },
+    { title: 'COMISIÓN POR APERTURA',
+      text: `"EL ACREDITADO" pagará una comisión por apertura del ${D.comisionApertura.toFixed(2)}%, equivalente a ${$f(comisionMonto)} M.N., más IVA, que autoriza descontar del importe a entregar.` },
+    { title: 'FORMA Y LUGAR DE PAGO',
+      text: `Los pagos se harán en moneda nacional mediante transferencia o depósito a la cuenta que "EL ACREDITANTE" designe, o en su domicilio, en las fechas pactadas y sin necesidad de cobro previo. El pago se tendrá por hecho cuando se acredite efectivamente.` },
+    { title: 'APLICACIÓN DE PAGOS',
+      text: `Los pagos se aplicarán en este orden: (i) gastos y costas; (ii) IVA; (iii) intereses moratorios; (iv) intereses ordinarios; (v) comisiones; y (vi) capital, comenzando por los adeudos más antiguos, conforme a los artículos 78 y 364 del Código de Comercio.` },
+    { title: 'PAGOS ANTICIPADOS',
+      text: `"EL ACREDITADO" podrá pagar anticipadamente, total o parcialmente, sin penalización, avisando por escrito con 5 (cinco) días hábiles de anticipación y estando al corriente. Los pagos parciales anticipados reducirán el capital y, en consecuencia, el plazo restante.` },
+    { title: 'PAGARÉ',
+      text: `Como documento de la disposición y sin que implique novación ni doble obligación de pago, "EL ACREDITADO" suscribe a la orden de "EL ACREDITANTE" un PAGARÉ A LA VISTA por el capital de ${$f(D.monto)} M.N., que causa los intereses ordinarios y moratorios aquí pactados. Lo pagado conforme a este contrato se abonará al pagaré. El pagaré es título ejecutivo en términos del artículo 1391, fracción IV, del Código de Comercio. Liquidado el crédito, "EL ACREDITANTE" lo devolverá cancelado.` },
+    ...clausulasPrenda,
+    { title: 'VENCIMIENTO ANTICIPADO',
+      text: `"EL ACREDITANTE" podrá dar por vencido anticipadamente el plazo y exigir de inmediato el adeudo total, sin necesidad de declaración judicial, si: a) se omite total o parcialmente una amortización; b) se destina el crédito a fin distinto; c) resulta falsa o alterada cualquier declaración o documento; d) se decreta embargo, aseguramiento, concurso o quiebra sobre "EL ACREDITADO" o sus garantes, o sobre sus bienes; e) "EL ACREDITADO" cae en insolvencia o incumple generalizadamente sus pagos; f) fallece o es declarado incapaz o ausente "EL ACREDITADO" o un garante y no se sustituye la garantía; g) se incumple cualquier otra obligación de este contrato${esAuto ? '; h) EL VEHÍCULO se enajena, grava, oculta, sale del país, es robado o sufre pérdida total sin que se cubra el adeudo o se sustituya la garantía; o i) se omite el seguro, la ratificación ante fedatario, la entrega de documentos o la localización del vehículo, o se manipula el dispositivo de localización' : ''}. Lo anterior con fundamento en los artículos 78 del Código de Comercio y 294 de la LGTOC.` },
+    { title: 'CESIÓN DE DERECHOS',
+      text: `"EL ACREDITANTE" podrá ceder, descontar o dar en garantía los derechos de este contrato, del pagaré y de sus garantías, para lo cual "EL ACREDITADO" otorga desde ahora su consentimiento; bastará notificarle conforme al artículo 390 del Código de Comercio. "EL ACREDITADO" no podrá ceder sus obligaciones.` },
+    { title: 'COMPENSACIÓN',
+      text: `"EL ACREDITANTE" podrá compensar el adeudo exigible contra cualquier cantidad líquida y exigible que deba a "EL ACREDITADO", en términos de los artículos 2185 y siguientes del Código Civil Federal.` },
+    { title: 'SOCIEDADES DE INFORMACIÓN CREDITICIA',
+      text: `"EL ACREDITADO" autoriza expresamente a "EL ACREDITANTE" para consultar y reportar su comportamiento crediticio a las Sociedades de Información Crediticia, conforme a la Ley para Regular las Sociedades de Información Crediticia, y declara conocer las consecuencias del incumplimiento en su historial.` },
+    { title: 'PREVENCIÓN DE LAVADO DE DINERO',
+      text: `"EL ACREDITADO" declara que actúa por cuenta propia y que los recursos con que pagará son de procedencia lícita, y se obliga a entregar la información y documentación que exija la Ley Federal para la Prevención e Identificación de Operaciones con Recursos de Procedencia Ilícita y sus disposiciones.` },
+    { title: 'CONFIDENCIALIDAD',
+      text: `Las partes guardarán confidencialidad sobre la información de este contrato, salvo requerimiento de autoridad, ejercicio de derechos, cobranza, cesión o los casos previstos en ley.` },
+    { title: 'PROTECCIÓN DE DATOS PERSONALES',
+      text: `Los datos personales se tratarán conforme a la Ley Federal de Protección de Datos Personales en Posesión de los Particulares vigente (DOF 20 de marzo de 2025) y al aviso de privacidad de "EL ACREDITANTE", que "EL ACREDITADO" declara haber recibido. "EL ACREDITADO" otorga su consentimiento expreso para el tratamiento de sus datos identificativos, financieros y patrimoniales, incluidas las copias agregadas como anexos, para evaluar, administrar y cobrar el crédito, constituir y ejecutar garantías, consultar y reportar a sociedades de información crediticia y cumplir obligaciones legales. Podrá ejercer sus derechos de acceso, rectificación, cancelación y oposición por escrito en el domicilio de "EL ACREDITANTE".` },
+    { title: 'COMUNICACIONES ELECTRÓNICAS',
+      text: `Las partes aceptan como válidas las comunicaciones enviadas al correo electrónico y número de teléfono señalados en las declaraciones, incluidos mensajes de WhatsApp, con el valor probatorio que les reconocen los artículos 89 y siguientes y 1298-A del Código de Comercio. Los requerimientos y diligencias que la ley exija practicar personalmente o por fedatario se harán en esa forma.` },
+    { title: 'NOTIFICACIONES Y DOMICILIOS CONVENCIONALES',
+      text: `Las partes señalan como domicilios convencionales los de sus declaraciones. Todo cambio deberá avisarse por escrito con 10 (diez) días naturales de anticipación; sin ese aviso, los requerimientos, notificaciones y diligencias practicados en el domicilio señalado surtirán plenos efectos, en la medida que lo permitan los artículos 1068 y siguientes del Código de Comercio.` },
+    { title: 'GASTOS Y COSTAS',
+      text: `Serán a cargo de "EL ACREDITADO" los gastos de cobranza, ratificación, registro, valuación, recuperación, depósito, traslado y ejecución, así como los honorarios y costas judiciales, en los términos del artículo 1084 del Código de Comercio y conforme se acrediten o sean aprobados por el juez.` },
+    { title: 'VÍAS DE COBRO',
+      text: `"EL ACREDITANTE" podrá elegir la vía ejecutiva mercantil (artículos 1391 y siguientes del Código de Comercio)${esAuto ? ', los procedimientos de ejecución de prenda' : ''} o la que legalmente corresponda. "EL ACREDITADO" y sus garantes aceptan que el embargo recaiga sobre cualquiera de sus bienes suficientes, incluidas cuentas, vehículos e inmuebles.` },
+    { title: 'JURISDICCIÓN Y LEYES APLICABLES',
+      text: `Este contrato se rige por el Código de Comercio, la LGTOC y, supletoriamente, por el Código Civil Federal y la legislación procesal que resulte aplicable conforme al Código de Comercio. Para su interpretación y cumplimiento, las partes se someten expresamente a los tribunales competentes de la Ciudad de México, renunciando clara y terminantemente a cualquier otro fuero que por razón de domicilio presente o futuro pudiera corresponderles, en términos de los artículos 1092 y 1093 del Código de Comercio.` },
+    (D.incluirOS || D.incluirAval) && { title: tituloOSAval, text: textoOSAval },
+    !esAuto && { title: 'RATIFICACIÓN ANTE FEDATARIO',
+      text: `A solicitud de "EL ACREDITANTE", "EL ACREDITADO" y sus garantes ratificarán su firma y el contenido de este contrato ante fedatario público.` },
+    { title: 'ANEXOS',
+      text: `Forman parte integrante de este contrato: ANEXO "A", tabla de amortización; ANEXO "B", identificación oficial y constancia de situación fiscal de "EL ACREDITADO"${esAuto ? '; ANEXO "C", factura de EL VEHÍCULO; y ANEXO "D", acta de depositaría y compromiso de entrega' : ''}.` },
+    { title: 'INTEGRIDAD Y NULIDAD PARCIAL',
+      text: `Este contrato y sus anexos contienen el acuerdo total de las partes. La nulidad de alguna estipulación no afectará a las demás.` },
+    { title: 'LECTURA Y CONSENTIMIENTO',
+      text: `"EL ACREDITADO" y sus garantes declaran que leyeron este contrato, que se les explicó su contenido, en particular las tasas, el costo total${esAuto ? ', la prenda y su ejecución' : ''}, y que lo firman libremente.` }
+  ].filter(Boolean);
+
+  // Renumerar y renderizar dinámicamente
+  const ordinales = [
+    'PRIMERA','SEGUNDA','TERCERA','CUARTA','QUINTA','SEXTA','SÉPTIMA','OCTAVA','NOVENA','DÉCIMA',
+    'DÉCIMA PRIMERA','DÉCIMA SEGUNDA','DÉCIMA TERCERA','DÉCIMA CUARTA','DÉCIMA QUINTA','DÉCIMA SEXTA',
+    'DÉCIMA SÉPTIMA','DÉCIMA OCTAVA','DÉCIMA NOVENA','VIGÉSIMA','VIGÉSIMA PRIMERA','VIGÉSIMA SEGUNDA',
+    'VIGÉSIMA TERCERA','VIGÉSIMA CUARTA','VIGÉSIMA QUINTA','VIGÉSIMA SEXTA','VIGÉSIMA SÉPTIMA',
+    'VIGÉSIMA OCTAVA','VIGÉSIMA NOVENA','TRIGÉSIMA','TRIGÉSIMA PRIMERA','TRIGÉSIMA SEGUNDA','TRIGÉSIMA TERCERA','TRIGÉSIMA CUARTA','TRIGÉSIMA QUINTA','TRIGÉSIMA SEXTA','TRIGÉSIMA SÉPTIMA','TRIGÉSIMA OCTAVA','TRIGÉSIMA NOVENA','CUADRAGÉSIMA'
+  ];
+  clausulas.forEach((cl, i) => {
+    writeClausula(`${ordinales[i]}. — ${cl.title}.`, cl.text);
+  });
+
+  // Cierre y firmas
+  ensureSpace(150);
+  y += 6;
+  doc.setFont('helvetica','italic');
+  doc.setFontSize(8.5);
+  doc.setTextColor(80,80,80);
+  const cierre = `Leído que fue por las partes y enteradas de su contenido, alcance, fuerza legal y consecuencias jurídicas, lo firman de conformidad por DUPLICADO, quedando un ejemplar en poder de cada parte, en la ciudad de ${D.lugarFirma}, a los ${fechaLargaEs(D.fechaContrato)}.`;
+  const lc = doc.splitTextToSize(cierre, WIDTH);
+  lc.forEach(l => { doc.text(l, M_LEFT, y, {align:'justify', maxWidth: WIDTH}); y += 11; });
+  y += 18;
+
+  // Firmas (bloques)
+  doc.setFont('helvetica','normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(40,40,40);
+  const halfW = WIDTH / 2 - 10;
+
+  ensureSpace(110);
+  // Firma EL ACREDITANTE
+  doc.line(M_LEFT, y + 30, M_LEFT + halfW, y + 30);
+  doc.setFont('helvetica','bold');
+  doc.text('"EL ACREDITANTE"', M_LEFT + halfW/2, y + 42, { align: 'center' });
+  doc.setFont('helvetica','normal');
+  doc.text('GRUPO FINANCIERO AXIO, S.A.P.I. DE C.V.', M_LEFT + halfW/2, y + 53, { align: 'center' });
+  doc.text(`Por: ${D.axioRepresentante}`, M_LEFT + halfW/2, y + 64, { align: 'center' });
+  doc.text('Apoderado Legal', M_LEFT + halfW/2, y + 75, { align: 'center' });
+
+  // Firma EL ACREDITADO
+  const x2 = M_LEFT + halfW + 20;
+  doc.line(x2, y + 30, x2 + halfW, y + 30);
+  doc.setFont('helvetica','bold');
+  doc.text('"EL ACREDITADO"', x2 + halfW/2, y + 42, { align: 'center' });
+  doc.setFont('helvetica','normal');
+  doc.text(D.cliente, x2 + halfW/2, y + 53, { align: 'center' });
+  doc.text(`RFC: ${D.rfc}`, x2 + halfW/2, y + 64, { align: 'center' });
+  doc.text(`CURP: ${D.curp}`, x2 + halfW/2, y + 75, { align: 'center' });
+
+  y += 100;
+
+  // Construir lista dinámica de bloques de firma habilitados (después de las firmas obligatorias de AXIO y ACREDITADO)
+  const bloques = [];
+  if (D.incluirOS) {
+    bloques.push({
+      titulo: 'OBLIGADO SOLIDARIO',
+      lineas: [
+        D.osNombre || 'Nombre completo',
+        `RFC: ${D.osRfc || '__________'}`,
+        `CURP: ${D.osCurp || '__________'}`
+      ]
+    });
+  }
+  if (D.incluirAval) {
+    bloques.push({
+      titulo: 'AVAL  (Art. 109 LGTOC)',
+      lineas: [
+        D.avalNombre || 'Nombre completo',
+        `RFC: ${D.avalRfc || '__________'}`,
+        D.avalDom ? `Dom.: ${D.avalDom.length > 40 ? D.avalDom.substring(0,40) + '...' : D.avalDom}` : 'Domicilio'
+      ]
+    });
+  }
+  if (D.tipoGarantia === 'auto' && /casad/i.test(D.estadoCivil || '')) {
+    bloques.push({ titulo: 'CÓNYUGE (CONSENTIMIENTO)', lineas: ['Nombre y firma', 'Identificación oficial', ''] });
+  }
+  if (D.incluirT1) {
+    bloques.push({
+      titulo: 'TESTIGO 1',
+      lineas: ['Nombre y firma', 'Identificación oficial', '']
+    });
+  }
+  if (D.incluirT2) {
+    bloques.push({
+      titulo: 'TESTIGO 2',
+      lineas: ['Nombre y firma', 'Identificación oficial', '']
+    });
+  }
+
+  // Renderizar 2 bloques por fila
+  const renderBloque = (xCol, yPos, b) => {
+    doc.setDrawColor(40, 40, 40);
+    doc.line(xCol, yPos + 30, xCol + halfW, yPos + 30);
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 36, 68);
+    doc.text(b.titulo, xCol + halfW/2, yPos + 42, { align: 'center' });
+    doc.setFont('helvetica','normal');
+    doc.setTextColor(60, 60, 60);
+    doc.setFontSize(8);
+    b.lineas.forEach((linea, idx) => {
+      if (linea) doc.text(linea, xCol + halfW/2, yPos + 53 + idx*10, { align: 'center' });
+    });
+  };
+
+  for (let idx = 0; idx < bloques.length; idx += 2) {
+    ensureSpace(95);
+    renderBloque(M_LEFT, y, bloques[idx]);
+    if (idx + 1 < bloques.length) {
+      renderBloque(x2, y, bloques[idx + 1]);
+    }
+    y += 100;
+  }
+
+  // ANEXO A: tabla de amortización, firmada como parte del contrato
+  if (tabla && tabla.length) {
+    doc.addPage(); pdfHeaderLegal(doc, 'ANEXO "A" · TABLA DE AMORTIZACIÓN');
+    const m = v => '$' + (Number(v) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fe = v => { if (!v) return ''; const d = v instanceof Date ? v : new Date(String(v).length === 10 ? v + 'T00:00:00' : v); return isNaN(d) ? String(v) : d.toLocaleDateString('es-MX'); };
+    doc.autoTable({
+      startY: 85, margin: { left: M_LEFT, right: M_RIGHT, top: 85, bottom: 60 },
+      head: [['#', 'Fecha', 'Saldo inicial', 'Capital', 'Interés', 'IVA', 'Pago', 'Saldo final']],
+      body: tabla.map(r => [r.n, fe(r.fecha), m(r.saldoIni), m(r.capital), m(r.interes), m(r.iva), m(r.pago), m(r.saldoFin)]),
+      styles: { fontSize: 7.5, cellPadding: 3, halign: 'right' }, headStyles: { fillColor: [27, 54, 93], halign: 'center' },
+      didDrawPage: () => pdfHeaderLegal(doc, 'ANEXO "A" · TABLA DE AMORTIZACIÓN')
+    });
+    let yf = doc.lastAutoTable.finalY + 50;
+    if (yf > ph - 70) { doc.addPage(); pdfHeaderLegal(doc, 'ANEXO "A" · TABLA DE AMORTIZACIÓN'); yf = 140; }
+    doc.setDrawColor(40, 40, 40); doc.setTextColor(40, 40, 40); doc.setFontSize(8);
+    doc.line(M_LEFT, yf, M_LEFT + 230, yf); doc.line(pw - M_RIGHT - 230, yf, pw - M_RIGHT, yf);
+    doc.text('"EL ACREDITANTE"', M_LEFT + 115, yf + 11, { align: 'center' });
+    doc.text('"EL ACREDITADO"', pw - M_RIGHT - 115, yf + 11, { align: 'center' });
+  }
+
+  // Pies de página y numerar
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    pdfFooter(doc, p, totalPages, `Contrato ${D.numCredito}`);
+  }
+
+  const cleanCli = D.cliente.replace(/[^a-zA-Z0-9]/g,'_').slice(0,30);
+  await _guardarContratoConAnexos(doc, D, anexos, `AXIO_Contrato_${D.numCredito}_${cleanCli}.pdf`, D.tipoGarantia === 'auto' ? _actaDepositaria(D) : null);
+}
+
+// ============================================================
+// PDF: PAGARÉ
+// ============================================================
+function exportarPagare(datosOverride) {
+  const D = datosOverride || obtenerDatosLegales();
+  if (D.monto <= 0 || D.plazo <= 0) {
+    alert('Verifica monto y plazo antes de generar el pagaré.');
+    return;
+  }
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation:'portrait', unit:'pt', format:'letter' });
+  const pw = doc.internal.pageSize.width;
+  const ph = doc.internal.pageSize.height;
+  const M_LEFT = 50, M_RIGHT = 50, WIDTH = pw - M_LEFT - M_RIGHT;
+  let y = 78;
+
+  pdfHeaderLegal(doc, 'PAGARÉ');
+
+  // Marco decorativo
+  doc.setDrawColor(212, 175, 55);
+  doc.setLineWidth(1.5);
+  doc.rect(M_LEFT - 8, y - 4, WIDTH + 16, ph - y - 60);
+
+  // Título principal del pagaré
+  doc.setFontSize(22);
+  doc.setFont('helvetica','bold');
+  doc.setTextColor(15, 36, 68);
+  doc.text('P A G A R É', pw/2, y + 24, { align: 'center' });
+
+  // Datos clave en grid de 3 columnas (alineadas correctamente) — compacto
+  const col1X = M_LEFT;
+  const col2X = M_LEFT + WIDTH * 0.32;
+  const col3R = M_LEFT + WIDTH;
+
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica','bold');
+  doc.setTextColor(120,120,120);
+  doc.text('NÚM.', col1X, y + 56);
+  doc.text('IMPORTE', col2X, y + 56);
+  doc.text('LUGAR Y FECHA', col3R, y + 56, { align: 'right' });
+
+  doc.setFontSize(9.5);
+  doc.setFont('helvetica','bold');
+  doc.setTextColor(15, 36, 68);
+  doc.text(D.numCredito, col1X, y + 70);
+  doc.text(`$${D.monto.toLocaleString('es-MX',{minimumFractionDigits:2})}`, col2X, y + 70);
+
+  const lugarFechaTxt = `${D.lugarFirma}, ${fechaLargaEs(D.fechaContrato)}`;
+  doc.setFontSize(8.5);
+  let lfWidth = doc.getTextWidth(lugarFechaTxt);
+  const lfMaxAvailable = WIDTH * 0.55;
+  if (lfWidth > lfMaxAvailable) {
+    doc.text(D.lugarFirma + ',', col3R, y + 66, { align: 'right' });
+    doc.text(fechaLargaEs(D.fechaContrato), col3R, y + 76, { align: 'right' });
+  } else {
+    doc.text(lugarFechaTxt, col3R, y + 70, { align: 'right' });
+  }
+
+  // Línea separadora
+  doc.setDrawColor(15, 36, 68);
+  doc.setLineWidth(0.8);
+  doc.line(M_LEFT, y + 84, M_LEFT + WIDTH, y + 84);
+
+  y += 96;
+
+  // Cuerpo del pagaré (compacto)
+  doc.setFontSize(8.5);
+  doc.setFont('helvetica','normal');
+  doc.setTextColor(40,40,40);
+
+  const tienePersOblSol = D.incluirOS;
+  const osNomTxt = D.osNombre ? D.osNombre.toUpperCase() : '_______________________';
+  const sujetoTexto = tienePersOblSol
+    ? `Por este PAGARÉ, los suscritos C. ${D.cliente.toUpperCase()} y C. ${osNomTxt}, solidariamente, DEBEMOS Y PAGAREMOS INCONDICIONALMENTE A LA VISTA, A LA ORDEN DE`
+    : `Por este PAGARÉ, el suscrito C. ${D.cliente.toUpperCase()} DEBO Y PAGARÉ INCONDICIONALMENTE A LA VISTA, A LA ORDEN DE`;
+  const metodoFraseP = D.metodo === 'addon'
+    ? 'calculado sobre el monto original por todo el plazo del crédito que documenta, devengado en proporción al tiempo transcurrido'
+    : D.metodo === 'bullet' ? 'calculado sobre el capital mientras no sea pagado' : 'calculado sobre saldos insolutos';
+  const fIni = new Date(D.fechaContrato + 'T00:00:00'), fFin = new Date(D.fechaUlt + 'T00:00:00');
+  const mesesPres = Math.max(12, (fFin.getFullYear() - fIni.getFullYear()) * 12 + (fFin.getMonth() - fIni.getMonth()) + 13);
+  const parrafos = [
+    `${sujetoTexto} "GRUPO FINANCIERO AXIO", S.A.P.I. DE C.V., en ${D.axioDomicilio} o en el lugar que su tenedor señale, la cantidad de $${D.monto.toLocaleString('es-MX',{minimumFractionDigits:2})} M.N. (${D.montoLetra}), valor recibido a entera satisfacción.`,
+    `La suma causará un interés ordinario a la tasa del ${(D.tasa*100).toFixed(2)}% anual, ${metodoFraseP}, más IVA. A partir de la presentación para su pago, o del incumplimiento de cualquier pago del crédito que documenta, causará además un interés moratorio a la tasa del ${(D.tasaMora*100).toFixed(2)}% anual sobre el saldo no pagado, más IVA, hasta su total liquidación. Los abonos se anotarán o acreditarán a este título.`,
+    `En términos de los artículos 128 y 174 de la Ley General de Títulos y Operaciones de Crédito, el suscriptor amplía el plazo de presentación para su pago a ${mesesPres} meses contados a partir de la fecha de suscripción. Este pagaré se rige por los artículos 170 a 174 de la citada Ley y es título ejecutivo conforme al artículo 1391, fracción IV, del Código de Comercio.${tienePersOblSol ? ' Los suscriptores responden solidariamente del pago total.' : ''}`
+  ];
+  let lines;
+  parrafos.forEach(t => {
+    lines = doc.splitTextToSize(t, WIDTH);
+    lines.forEach(l => { doc.text(l, M_LEFT, y, {align:'justify', maxWidth: WIDTH}); y += 11; });
+    y += 4;
+  });
+
+  const sujJuris = tienePersOblSol ? 'el suscriptor, el obligado solidario y, en su caso, el aval' : 'el suscriptor y, en su caso, el aval';
+  const pagareTexto5 = `Para todo lo relativo a su interpretación, cumplimiento y ejecución, ${sujJuris}, se someten expresamente a la jurisdicción de los TRIBUNALES COMPETENTES DE LA CIUDAD DE MÉXICO, renunciando a cualquier otro fuero que pudiera corresponderles por razón de su domicilio presente o futuro.`;
+  lines = doc.splitTextToSize(pagareTexto5, WIDTH);
+  lines.forEach(l => { doc.text(l, M_LEFT, y, {align:'justify', maxWidth: WIDTH}); y += 11; });
+  y += 8;
+
+  // ============================================================
+  // FIRMAS — Bloques encuadrados (compactos, 2 columnas)
+  // ============================================================
+  doc.setFont('helvetica','bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 36, 68);
+  doc.text('FIRMA DE QUIEN(ES) SUSCRIBE(N) ESTE PAGARÉ:', M_LEFT, y);
+  y += 10;
+
+  // Construir lista de bloques de firma habilitados
+  const sigBlocks = [];
+  // 1. Deudor Principal (siempre)
+  sigBlocks.push({
+    titulo: 'DEUDOR PRINCIPAL',
+    subtitulo: 'Suscriptor del pagaré',
+    nombre: D.cliente.toUpperCase(),
+    detalles: [
+      `RFC: ${D.rfc}`,
+      `CURP: ${D.curp}`,
+      `Domicilio: ${D.domCliente}`,
+      `Identificación: ${D.ine}`
+    ]
+  });
+  // 2. Obligado Solidario
+  if (D.incluirOS) {
+    sigBlocks.push({
+      titulo: 'OBLIGADO SOLIDARIO',
+      subtitulo: 'Arts. 1987-2001 CCDF · Art. 159 LGTOC',
+      nombre: (D.osNombre || '_______________________').toUpperCase(),
+      detalles: [
+        `RFC: ${D.osRfc || '__________'}`,
+        `CURP: ${D.osCurp || '__________'}`,
+        `Domicilio: ${D.osDom || '_______________________________________'}`,
+        `ID: ${D.osIne || '__________'} · Tel: ${D.osTel || '__________'}`
+      ]
+    });
+  }
+  // 3. Aval
+  if (D.incluirAval) {
+    sigBlocks.push({
+      titulo: 'POR AVAL',
+      subtitulo: 'Arts. 109 y 165 LGTOC',
+      nombre: (D.avalNombre || '_______________________').toUpperCase(),
+      detalles: [
+        `RFC: ${D.avalRfc || '__________'}`,
+        `Domicilio: ${D.avalDom || '_______________________________________'}`,
+        `Teléfono: ${D.avalTel || '__________'}`
+      ]
+    });
+  }
+  // 4. Testigos
+  if (D.incluirT1) sigBlocks.push({
+    titulo: 'TESTIGO 1', subtitulo: 'Testigo de firma',
+    nombre: '_______________________',
+    detalles: ['Nombre y firma', 'Identificación oficial']
+  });
+  if (D.incluirT2) sigBlocks.push({
+    titulo: 'TESTIGO 2', subtitulo: 'Testigo de firma',
+    nombre: '_______________________',
+    detalles: ['Nombre y firma', 'Identificación oficial']
+  });
+
+  // Helper para dibujar un bloque de firma encuadrado (compacto)
+  function drawSigBlock(x, yPos, w, h, b) {
+    doc.setDrawColor(15, 36, 68);
+    doc.setLineWidth(0.6);
+    doc.rect(x, yPos, w, h);
+    // Banda superior con título
+    doc.setFillColor(15, 36, 68);
+    doc.rect(x, yPos, w, 14, 'F');
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(7);
+    doc.setTextColor(255, 255, 255);
+    doc.text(b.titulo, x + w/2, yPos + 9.5, { align: 'center' });
+    // Subtítulo
+    let curY = yPos + 20;
+    if (b.subtitulo) {
+      doc.setFont('helvetica','italic');
+      doc.setFontSize(5.5);
+      doc.setTextColor(120, 120, 120);
+      doc.text(b.subtitulo, x + w/2, curY, { align: 'center' });
+      curY += 4;
+    }
+    // Línea de firma
+    curY += 14;
+    doc.setDrawColor(60, 60, 60);
+    doc.setLineWidth(0.4);
+    doc.line(x + 10, curY, x + w - 10, curY);
+    curY += 9;
+    // Nombre
+    doc.setFont('helvetica','bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(15, 36, 68);
+    const nameLines = doc.splitTextToSize(b.nombre, w - 12);
+    nameLines.forEach(l => {
+      if (curY < yPos + h - 6) {
+        doc.text(l, x + w/2, curY, { align: 'center' });
+        curY += 8;
+      }
+    });
+    // Detalles
+    curY += 1;
+    doc.setFont('helvetica','normal');
+    doc.setFontSize(6);
+    doc.setTextColor(70, 70, 70);
+    b.detalles.forEach(line => {
+      const wrapped = doc.splitTextToSize(line, w - 12);
+      wrapped.forEach(l => {
+        if (curY < yPos + h - 3) {
+          doc.text(l, x + 6, curY);
+          curY += 7;
+        }
+      });
+    });
+  }
+
+  // Renderizar 2 bloques por fila (compactos)
+  const blockGap = 10;
+  const blockW = (WIDTH - blockGap) / 2;
+  const blockH = 92;
+  for (let i = 0; i < sigBlocks.length; i += 2) {
+    if (y + blockH > ph - 50) {
+      doc.addPage();
+      pdfHeaderLegal(doc, 'PAGARÉ (continuación)');
+      y = 90;
+    }
+    drawSigBlock(M_LEFT, y, blockW, blockH, sigBlocks[i]);
+    if (i + 1 < sigBlocks.length) {
+      drawSigBlock(M_LEFT + blockW + blockGap, y, blockW, blockH, sigBlocks[i + 1]);
+    }
+    y += blockH + 7;
+  }
+
+  // Footer
+  const totalPages = doc.internal.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    pdfFooter(doc, p, totalPages, `Pagaré ${D.numCredito}`);
+  }
+
+  const cleanCli = D.cliente.replace(/[^a-zA-Z0-9]/g,'_').slice(0,30);
+  doc.save(`AXIO_Pagare_${D.numCredito}_${cleanCli}.pdf`);
+}
+
+// ============================================================
+// PDF: CONTRATO DE APERTURA DE CRÉDITO SIMPLE
+// ============================================================
+function exportarContratoV1(datosOverride) {
   const D = datosOverride || obtenerDatosLegales();
   if (D.monto <= 0 || D.plazo <= 0) {
     alert('Verifica monto y plazo antes de generar el contrato.');
@@ -6783,7 +7468,7 @@ function exportarContrato(datosOverride) {
 // ============================================================
 // PDF: PAGARÉ
 // ============================================================
-function exportarPagare(datosOverride) {
+function exportarPagareV1(datosOverride) {
   const D = datosOverride || obtenerDatosLegales();
   if (D.monto <= 0 || D.plazo <= 0) {
     alert('Verifica monto y plazo antes de generar el pagaré.');
@@ -11058,6 +11743,8 @@ function _llenarDatosCliente(d) {
     if (!el(id).value) faltan.push(etiquetas[id]);
   });
   if (otraPersona) {
+    limpiarAnexos();
+    _agregarAnexos('ident', [...document.getElementById('calc_docArchivos').files]);
     el('estadoCivil').selectedIndex = 0;
     const sel = el('calc_clienteExistente'); if (sel) { sel.value = ''; mostrarResumenClienteCalc(); }
     // Obligado solidario y aval del cliente anterior
@@ -11094,6 +11781,147 @@ async function leerDocumentoCliente() {
   } catch (e) {
     st.innerHTML = '❌ No se pudo leer: ' + _escH(e.message || e);
   } finally { btn.disabled = false; }
+}
+
+// ===== Anexos del contrato (INE, Constancia, factura del vehículo) =====
+const ANEXOS_BUCKET = 'axio-anexos';
+let ANEXOS_CALC = { ident: [], factura: [] };
+function _pintarAnexos() {
+  const box = document.getElementById('calc_anexosLista'); if (!box) return;
+  const fila = (tipo, nombre) => ANEXOS_CALC[tipo].map((f, i) => `📎 <strong>Anexo ${nombre}</strong>: ${_escH(f.name)} <a href="#" onclick="quitarAnexo('${tipo}',${i});return false;">quitar</a>`);
+  box.innerHTML = fila('ident', 'B').concat(fila('factura', 'C')).join('<br>');
+}
+function quitarAnexo(tipo, i) { ANEXOS_CALC[tipo].splice(i, 1); _pintarAnexos(); }
+function limpiarAnexos() { ANEXOS_CALC = { ident: [], factura: [] }; _pintarAnexos(); }
+function _agregarAnexos(tipo, files) {
+  for (const f of files) {
+    if (f.size > 8 * 1024 * 1024) { alert(f.name + ' pesa más de 8 MB y no se anexará.'); continue; }
+    if (!ANEXOS_CALC[tipo].some(x => x.name === f.name && x.size === f.size)) ANEXOS_CALC[tipo].push(f);
+  }
+  _pintarAnexos();
+}
+(function () {
+  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('change', () => fn(el)); };
+  on('calc_docArchivos', el => _agregarAnexos('ident', [...el.files]));
+  on('calc_facturaArchivos', el => { _agregarAnexos('factura', [...el.files]); el.value = ''; });
+  on('tipoGarantia', el => { document.getElementById('vehiculoBox').style.display = el.value === 'auto' ? '' : 'none'; });
+})();
+function agregarFactura() {
+  const fila = document.createElement('div');
+  fila.className = 'veh-factura';
+  fila.style.cssText = 'display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;';
+  fila.innerHTML = '<input type="text" data-f="folio" placeholder="Folio de factura" style="flex:1; min-width:120px;">' +
+    '<input type="text" data-f="emisor" placeholder="Emisor" style="flex:2; min-width:160px;">' +
+    '<input type="date" data-f="fecha" style="flex:1; min-width:130px;">' +
+    '<button type="button" class="btn" onclick="this.parentNode.remove()">Quitar</button>';
+  document.getElementById('vehFacturasExtra').appendChild(fila);
+}
+function _leerFacturasExtra() {
+  return [...document.querySelectorAll('#vehFacturasExtra .veh-factura')].map(f => {
+    const g = k => f.querySelector(`[data-f="${k}"]`).value.trim();
+    return { folio: g('folio'), emisor: g('emisor'), fecha: g('fecha') };
+  }).filter(x => x.folio || x.emisor || x.fecha);
+}
+function _textoFacturas(v) {
+  const lista = [{ folio: v.factura, emisor: v.emisor, fecha: v.fechaFactura }, ...(v.facturasExtra || [])];
+  const txt = lista.map(f => `folio ${f.folio || '______'} expedida por ${f.emisor || '______'}${f.fecha ? ' el ' + fechaLargaEs(f.fecha) : ''}`);
+  if (txt.length === 1) return 'la factura ' + txt[0];
+  return 'las facturas ' + txt.slice(0, -1).join('; ') + '; y ' + txt[txt.length - 1];
+}
+function _validarGarantia(D) {
+  if (D.tipoGarantia !== 'auto') return true;
+  const v = D.vehiculo || {}, faltan = [];
+  if (!v.marca) faltan.push('Marca');
+  if (!v.modelo) faltan.push('Modelo');
+  if (!v.anio) faltan.push('Año');
+  if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(v.niv || '')) faltan.push('NIV de 17 caracteres');
+  if (!v.factura || (v.facturasExtra || []).some(f => !f.folio)) faltan.push('Folio de cada factura');
+  if (!v.valor) faltan.push('Valor pactado');
+  if (faltan.length) { alert('Para el contrato con garantía automotriz falta:\n• ' + faltan.join('\n• ')); return false; }
+  return true;
+}
+// Devuelve la lista de anexos (bytes) o null si el usuario cancela
+async function _reunirAnexos(D, enVivo) {
+  const lista = [];
+  const tipos = D.tipoGarantia === 'auto' ? ['ident', 'factura'] : ['ident'];
+  if (enVivo) {
+    for (const t of tipos) for (const f of ANEXOS_CALC[t]) lista.push({ tipo: t, name: f.name, file: f });
+  } else {
+    for (const a of (D.anexos || [])) {
+      if (!tipos.includes(a.tipo)) continue;
+      try {
+        const r = await window.__axioSb.storage.from(ANEXOS_BUCKET).download(a.path);
+        if (r.error) throw r.error;
+        lista.push({ tipo: a.tipo, name: a.name, file: new File([r.data], a.name, { type: a.mime }) });
+      } catch (e) { console.warn(e); if (!confirm('No se pudo descargar el anexo "' + a.name + '". ¿Generar el contrato sin él?')) return null; }
+    }
+  }
+  const faltan = tipos.filter(t => !lista.some(a => a.tipo === t)).map(t => t === 'ident' ? 'INE / Constancia (Anexo B)' : 'Factura del vehículo (Anexo C)');
+  if (faltan.length && !confirm('Falta anexar: ' + faltan.join(' y ') + '.\n\n¿Generar el contrato de todos modos?')) return null;
+  if (enVivo && lista.length && !confirm('Se anexarán al contrato de ' + D.cliente + ':\n• ' + lista.map(a => a.name).join('\n• ') + '\n\n¿Son los documentos de este cliente?')) return null;
+  return lista;
+}
+async function _guardarContratoConAnexos(doc, D, anexos, nombre, docFinal) {
+  if (!anexos.length && !docFinal) { doc.save(nombre); return; }
+  if (!window.PDFLib) { alert('No se pudo cargar el módulo de anexos. Revisa tu conexión y recarga la página.'); return; }
+  const { PDFDocument, StandardFonts, rgb, degrees } = window.PDFLib;
+  const out = await PDFDocument.load(doc.output('arraybuffer'));
+  const font = await out.embedFont(StandardFonts.Helvetica), bold = await out.embedFont(StandardFonts.HelveticaBold);
+  const W = 612, H = 792, caja = { x: 40, y: 80, w: 532, h: 650 };
+  const hoja = titulo => {
+    const p = out.addPage([W, H]);
+    p.drawText(titulo, { x: 40, y: H - 40, size: 11, font: bold, color: rgb(0.06, 0.14, 0.27) });
+    p.drawText(('Contrato ' + D.numCredito + ' - ' + D.cliente).replace(/[^\x20-\x7E\xA0-\xFF]/g, ''), { x: 40, y: H - 54, size: 8, font });
+    p.drawLine({ start: { x: 340, y: 45 }, end: { x: 572, y: 45 }, thickness: 0.7 });
+    p.drawText('Firma de "EL ACREDITADO"', { x: 400, y: 34, size: 8, font });
+    return p;
+  };
+  const errores = [];
+  for (const a of anexos) {
+    const titulo = a.tipo === 'factura' ? 'ANEXO "C" - FACTURA DEL VEHÍCULO' : 'ANEXO "B" - IDENTIFICACIÓN Y CONSTANCIA FISCAL';
+    try {
+      if (a.file.type === 'application/pdf') {
+        const src = await PDFDocument.load(await a.file.arrayBuffer());
+        for (const sp of src.getPages()) {
+          const emb = await out.embedPage(sp);
+          const rot = ((sp.getRotation().angle % 360) + 360) % 360, lado = rot === 90 || rot === 270;
+          const vw = lado ? emb.height : emb.width, vh = lado ? emb.width : emb.height;
+          const k = Math.min(caja.w / vw, caja.h / vh), dw = vw * k, dh = vh * k;
+          const x = caja.x + (caja.w - dw) / 2, y = caja.y + (caja.h - dh) / 2;
+          // /Rotate gira en sentido horario; se compensa al dibujar
+          const pos = rot === 90 ? { x, y: y + dh } : rot === 180 ? { x: x + dw, y: y + dh } : rot === 270 ? { x: x + dw, y } : { x, y };
+          hoja(titulo).drawPage(emb, { x: pos.x, y: pos.y, xScale: k, yScale: k, rotate: degrees(-rot) });
+        }
+      } else {
+        const j = await _prepararDocumento(a.file);
+        const img = await out.embedJpg(Uint8Array.from(atob(j.data), c => c.charCodeAt(0)));
+        const k = Math.min(caja.w / img.width, caja.h / img.height, 1);
+        hoja(titulo).drawImage(img, { x: caja.x + (caja.w - img.width * k) / 2, y: caja.y + (caja.h - img.height * k) / 2, width: img.width * k, height: img.height * k });
+      }
+    } catch (e) { console.warn(e); errores.push(a.name); }
+  }
+  if (docFinal) {
+    const extra = await PDFDocument.load(docFinal.output('arraybuffer'));
+    (await out.copyPages(extra, extra.getPageIndices())).forEach(pg => out.addPage(pg));
+  }
+  if (errores.length) alert('No se pudieron anexar (archivo dañado o protegido con contraseña):\n• ' + errores.join('\n• '));
+  const url = URL.createObjectURL(new Blob([await out.save()], { type: 'application/pdf' }));
+  const link = document.createElement('a'); link.href = url; link.download = nombre; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+// Guarda los anexos en el almacenamiento privado y devuelve sus referencias
+async function _subirAnexos(numCredito, pendientes) {
+  const refs = [];
+  const carpeta = String(numCredito).replace(/[^A-Za-z0-9_-]/g, '_') + '/' + Date.now();
+  let i = 0;
+  for (const a of pendientes) {
+    const ext = a.file.type === 'application/pdf' ? 'pdf' : a.file.type === 'image/png' ? 'png' : a.file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `${carpeta}/${a.tipo}_${++i}.${ext}`;
+    const r = await window.__axioSb.storage.from(ANEXOS_BUCKET).upload(path, a.file, { contentType: a.file.type });
+    if (r.error) throw r.error;
+    refs.push({ tipo: a.tipo, path, name: a.file.name, mime: a.file.type });
+  }
+  return refs;
 }
 
 function cargarClienteEnCalculadora() {
@@ -11239,6 +12067,78 @@ function reimprimirTablaAmortizacion() {
   exportarPDF(c.datos_legales || null, tabla);
 }
 
+// ===== Documentos de la garantía automotriz =====
+function _textoVehiculo(D) {
+  const v = D.vehiculo || {};
+  return `marca ${v.marca || '______'}, submarca/modelo ${v.modelo || '______'}, año-modelo ${v.anio || '____'}, color ${v.color || '______'}, NIV ${v.niv || '_________________'}, motor ${v.motor || '______'}, placas ${v.placas || '______'}, amparado por ${_textoFacturas(v)}`;
+}
+function _documentoSimple(titulo, D, bloques, firmas) {
+  const doc = new window.jspdf.jsPDF({ unit: 'pt', format: 'letter' });
+  const pw = doc.internal.pageSize.width, ph = doc.internal.pageSize.height, W = pw - 100;
+  let y = 92;
+  const salto = need => { if (y + need > ph - 60) { doc.addPage(); pdfHeaderLegal(doc, titulo); y = 92; } };
+  pdfHeaderLegal(doc, titulo);
+  bloques.forEach(t => {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(40, 40, 40);
+    const l = doc.splitTextToSize(t, W);
+    salto(l.length * 13 + 8);
+    l.forEach(x => { doc.text(x, 50, y, { align: 'justify', maxWidth: W }); y += 13; });
+    y += 8;
+  });
+  const half = W / 2 - 10;
+  for (let i = 0; i < firmas.length; i += 2) {
+    salto(90);
+    firmas.slice(i, i + 2).forEach((f, j) => {
+      const x = 50 + j * (half + 20);
+      doc.setDrawColor(40, 40, 40); doc.line(x, y + 40, x + half, y + 40);
+      doc.setFontSize(8.5); doc.text(f, x + half / 2, y + 52, { align: 'center', maxWidth: half });
+    });
+    y += 80;
+  }
+  const n = doc.internal.getNumberOfPages();
+  for (let p = 1; p <= n; p++) { doc.setPage(p); pdfFooter(doc, p, n, `Contrato ${D.numCredito}`); }
+  return doc;
+}
+function _actaDepositaria(D) {
+  const v = D.vehiculo || {};
+  const firmas = ['"EL ACREDITADO" / DEPOSITARIO\n' + D.cliente, 'POR "EL ACREDITANTE"\n' + D.axioRepresentante];
+  if (/casad/i.test(D.estadoCivil || '')) firmas.push('CÓNYUGE (CONSENTIMIENTO)');
+  if (D.incluirT1) firmas.push('TESTIGO 1');
+  if (D.incluirT2) firmas.push('TESTIGO 2');
+  return _documentoSimple('ANEXO "D" · DEPOSITARÍA Y ENTREGA', D, [
+    `Acta que forma parte del contrato de crédito núm. ${D.numCredito}, firmada en ${D.lugarFirma} el ${fechaLargaEs(D.fechaContrato)} por C. ${D.cliente} ("EL ACREDITADO") respecto del vehículo ${_textoVehiculo(D)} ("EL VEHÍCULO"), dado en prenda sin transmisión de posesión a favor de GRUPO FINANCIERO AXIO, S.A.P.I. DE C.V. ("EL ACREDITANTE").`,
+    `1. DEPOSITARÍA. "EL ACREDITADO" reconoce que EL VEHÍCULO está afecto en prenda, que lo conserva como depositario, sin retribución, y que lo resguardará en ${v.resguardo || D.domCliente}.`,
+    `2. VALOR Y AVALÚO. Reconoce un valor inicial de $${(Number(v.valor) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2 })} M.N. y acepta el método de avalúo pactado en el contrato.`,
+    '3. COMPROMISO DE ENTREGA. Vencido el crédito y requerido por fedatario público, entregará EL VEHÍCULO, sus llaves, tarjeta de circulación y demás documentos en ese mismo acto o, si EL VEHÍCULO no se encontrare en el lugar, dentro de las 24 (veinticuatro) horas siguientes, a "EL ACREDITANTE" o a quien este designe.',
+    '4. LOCALIZACIÓN E INSPECCIÓN. Informará la ubicación de EL VEHÍCULO cuando se le solicite, permitirá su inspección y mantendrá en funcionamiento el dispositivo de localización.',
+    '5. ADVERTENCIA. Sabe que enajenar, gravar, ocultar o disponer de EL VEHÍCULO en términos no permitidos puede constituir delito conforme al artículo 380 de la Ley General de Títulos y Operaciones de Crédito y a los artículos 227 y 228 del Código Penal para la Ciudad de México.',
+    'Esta acta no autoriza a "EL ACREDITANTE" a apropiarse de EL VEHÍCULO ni limita las defensas que la ley reconoce a "EL ACREDITADO".'
+  ], firmas);
+}
+// Se firma únicamente cuando el cliente ya está en atraso (consentimiento posterior a la prenda)
+function exportarDacion(D) {
+  const b = '______________';
+  _documentoSimple('CONVENIO DE DACIÓN EN PAGO', D, [
+    `Convenio que celebran en ${D.lugarFirma}, el ${b} de ${b} de ${b}, GRUPO FINANCIERO AXIO, S.A.P.I. DE C.V. ("EL ACREEDOR"), representada por ${D.axioRepresentante}, y C. ${D.cliente} ("EL DEUDOR").`,
+    `PRIMERA. ANTECEDENTES Y ADEUDO. Las partes celebraron el contrato de crédito núm. ${D.numCredito} de fecha ${fechaLargaEs(D.fechaContrato)}, garantizado con prenda sin transmisión de posesión. "EL DEUDOR" reconoce encontrarse en incumplimiento y adeudar al día de hoy: capital $${b}, intereses ordinarios $${b}, intereses moratorios $${b}, IVA $${b} y gastos $${b}; total $${b}.`,
+    `SEGUNDA. DACIÓN EN PAGO. Con posterioridad a la constitución de la prenda, "EL DEUDOR" otorga por escrito su consentimiento expreso y transmite a "EL ACREEDOR" en pago la propiedad del vehículo ${_textoVehiculo(D)}, y "EL ACREEDOR" la acepta.`,
+    `TERCERA. VALOR Y EFECTOS. Las partes fijan al vehículo un valor de $${b}, determinado conforme al método de avalúo del contrato. El adeudo se extingue hasta por ese importe. Si hubiere saldo, subsiste a cargo de "EL DEUDOR" y sus garantes; si hubiere excedente, "EL ACREEDOR" lo entregará a "EL DEUDOR" dentro de los ${b} días siguientes.`,
+    'CUARTA. ENTREGA. "EL DEUDOR" entrega en este acto el vehículo, sus llaves, factura original endosada, tarjeta de circulación y comprobantes de pago de tenencia y verificación, y realizará los trámites de cambio de propietario.',
+    'QUINTA. DECLARACIÓN Y SANEAMIENTO. "EL DEUDOR" declara que el vehículo es de su propiedad, lícito y libre de gravámenes, adeudos y reportes, y responde del saneamiento para el caso de evicción y de los vicios ocultos, así como de multas y adeudos anteriores a la entrega.',
+    'SEXTA. CANCELACIÓN Y FORMALIZACIÓN. Cumplido este convenio, "EL ACREEDOR" cancelará la inscripción de la prenda y, si el adeudo quedare liquidado, devolverá el pagaré cancelado. Las partes ratificarán este convenio ante fedatario público.',
+    'SÉPTIMA. JURISDICCIÓN. Las partes se someten a los tribunales competentes de la Ciudad de México, renunciando a cualquier otro fuero.'
+  ], ['"EL ACREEDOR"\n' + D.axioRepresentante, '"EL DEUDOR"\n' + D.cliente, 'TESTIGO 1', 'TESTIGO 2'])
+    .save(`AXIO_Dacion_${D.numCredito}.pdf`);
+}
+function reimprimirDacion() {
+  const c = CARTERA.find(x => x.num_credito === REIMP_CREDITO_ACTUAL);
+  if (!c) return;
+  const D = c.datos_legales;
+  if (!D || D.tipoGarantia !== 'auto') { alert('Este crédito no tiene garantía automotriz.'); return; }
+  if (!confirm('La dación en pago solo debe firmarse cuando el cliente ya está en atraso, nunca al otorgar el crédito.\n\n¿Generar el formato?')) return;
+  exportarDacion(D);
+}
+
 function reimprimirContrato() {
   const c = CARTERA.find(x => x.num_credito === REIMP_CREDITO_ACTUAL);
   if (!c) return;
@@ -11246,7 +12146,9 @@ function reimprimirContrato() {
     alert('⚠️ Este crédito no tiene datos legales guardados.\n\nVuelve a capturarlo en la pestaña Calculadora y usa "💾 Guardar en Cartera" para poder reimprimir el Contrato.');
     return;
   }
-  exportarContrato(c.datos_legales);
+  const tabla = _tablaReimpresionDesdeCredito(c);
+  if (c.datos_legales.versionContrato) exportarContrato(c.datos_legales, tabla);
+  else exportarContratoV1(c.datos_legales);
 }
 
 function reimprimirPagare() {
@@ -11256,7 +12158,8 @@ function reimprimirPagare() {
     alert('⚠️ Este crédito no tiene datos legales guardados.\n\nVuelve a capturarlo en la pestaña Calculadora y usa "💾 Guardar en Cartera" para poder reimprimir el Pagaré.');
     return;
   }
-  exportarPagare(c.datos_legales);
+  if (c.datos_legales.versionContrato) exportarPagare(c.datos_legales);
+  else exportarPagareV1(c.datos_legales);
 }
 
 function reimprimirAutorizacionBuro() {

@@ -2009,6 +2009,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
           <button class="btn btn-gold" style="width:100%;" onclick="reimprimirTablaAmortizacion()">📄 Tabla de Amortización</button>
           <button class="btn btn-primary" style="width:100%;" onclick="reimprimirContrato()">📜 Contrato</button>
           <button class="btn btn-primary" style="width:100%;" onclick="reimprimirPagare()">✍️ Pagaré</button>
+          <button class="btn btn-primary" style="width:100%;" onclick="reimprimirReconocimiento()">🧾 Reconocimiento de adeudo (solo en atraso)</button>
           <button class="btn btn-primary" style="width:100%;" onclick="reimprimirDacion()">🚗 Dación en pago (solo en atraso)</button>
           <button class="btn btn-primary" style="width:100%; background:#5B21B6;" onclick="reimprimirAutorizacionBuro()">🪪 Autorización de Buró</button>
         </div>
@@ -12147,6 +12148,7 @@ function _documentoSimple(titulo, D, bloques, firmas) {
   const half = W / 2 - 10;
   for (let i = 0; i < firmas.length; i += 2) {
     salto(90);
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(40, 40, 40);
     firmas.slice(i, i + 2).forEach((f, j) => {
       const x = 50 + j * (half + 20);
       doc.setDrawColor(40, 40, 40); doc.line(x, y + 40, x + half, y + 40);
@@ -12199,6 +12201,37 @@ function reimprimirDacion() {
   if (lista.length > 1) lista = lista.filter(v => confirm(`¿Incluir en la dación el ${v.marca} ${v.modelo} ${v.anio} (NIV ${v.niv})?\n\nAceptar = incluir · Cancelar = dejar fuera`));
   if (!lista.length) return;
   exportarDacion(D, lista);
+}
+
+// Documento aparte: se firma cuando el cliente ya está en atraso
+function exportarReconocimiento(D) {
+  const b = '______________';
+  const auto = D.tipoGarantia === 'auto';
+  const terceros = [];
+  if (D.incluirOS) terceros.push({ rol: 'OBLIGADO SOLIDARIO', nombre: D.osNombre || b });
+  if (D.incluirAval) terceros.push({ rol: 'AVAL', nombre: D.avalNombre || b });
+  const bloques = [
+    `Reconocimiento de adeudo que otorga C. ${D.cliente} ("EL DEUDOR") a favor de GRUPO FINANCIERO AXIO, S.A.P.I. DE C.V. ("EL ACREEDOR"), representada por ${D.axioRepresentante}, en ${D.lugarFirma}, el ${b} de ${b} de ${b}.`,
+    `PRIMERA. ORIGEN. El adeudo deriva del contrato de crédito núm. ${D.numCredito} de fecha ${fechaLargaEs(D.fechaContrato)} y del pagaré suscrito con motivo del mismo.`,
+    `SEGUNDA. RECONOCIMIENTO. "EL DEUDOR" reconoce deber y no haber pagado, como deuda cierta, líquida y exigible, al ${b}: capital $${b}, intereses ordinarios $${b}, intereses moratorios $${b}, IVA $${b} y gastos $${b}; TOTAL $${b} (${b} PESOS ${b}/100 M.N.).`,
+    `TERCERA. FORMA DE PAGO. "EL DEUDOR" pagará el total en ${b} parcialidades de $${b} cada una, la primera el ${b} y las siguientes con periodicidad ${b}, hasta el ${b}, en la cuenta que "EL ACREEDOR" tiene señalada en el contrato. Los intereses se seguirán causando en los términos del contrato sobre el capital insoluto, sin capitalizar intereses moratorios.`,
+    'CUARTA. VENCIMIENTO ANTICIPADO. La falta de pago puntual de cualquier parcialidad dará por vencido el plazo y hará exigible de inmediato el saldo total, sin necesidad de declaración judicial.',
+    `QUINTA. SIN NOVACIÓN. Este documento no extingue, sustituye ni modifica las obligaciones originales, salvo el plazo aquí concedido. Subsisten en todos sus términos el contrato, el pagaré${auto ? ', la prenda sin transmisión de posesión y la depositaría' : ''}${terceros.length ? ' y las obligaciones de quienes los garantizan' : ''}. El adeudo es uno solo: todo pago se aplicará a él y no podrá cobrarse dos veces.`,
+    'SEXTA. GASTOS Y RATIFICACIÓN. Las partes ratificarán este documento ante notario o corredor público a solicitud de "EL ACREEDOR". Los gastos de ratificación y de cobranza judicial serán a cargo de "EL DEUDOR" en los términos que la ley permita.',
+    'SÉPTIMA. JURISDICCIÓN. Las partes se someten a las leyes aplicables y a los tribunales competentes de la Ciudad de México, renunciando a cualquier otro fuero.'
+  ];
+  if (terceros.length) bloques.push(`${terceros.map(t => `C. ${t.nombre} (${t.rol})`).join(' y ')} ${terceros.length > 1 ? 'se dan' : 'se da'} por ${terceros.length > 1 ? 'enterados' : 'enterado'} del adeudo y del nuevo plazo, ${terceros.length > 1 ? 'otorgan' : 'otorga'} su consentimiento y ${terceros.length > 1 ? 'ratifican' : 'ratifica'} sus obligaciones.`);
+  _documentoSimple('RECONOCIMIENTO DE ADEUDO', D, bloques, [
+    '"EL ACREEDOR"\n' + D.axioRepresentante, '"EL DEUDOR"\n' + D.cliente,
+    ...terceros.map(t => t.rol + '\n' + t.nombre), 'TESTIGO 1', 'TESTIGO 2'
+  ]).save(`AXIO_Reconocimiento_${D.numCredito}.pdf`);
+}
+function reimprimirReconocimiento() {
+  const c = CARTERA.find(x => x.num_credito === REIMP_CREDITO_ACTUAL);
+  if (!c) return;
+  if (!c.datos_legales) { alert('Este crédito no tiene datos legales guardados.'); return; }
+  if (!confirm('El reconocimiento de adeudo se firma cuando el cliente ya está en atraso, no al otorgar el crédito.\n\n¿Generar el documento?')) return;
+  exportarReconocimiento(c.datos_legales);
 }
 
 function reimprimirContrato() {

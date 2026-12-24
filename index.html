@@ -3299,6 +3299,7 @@ function guardarModal() {
       if (mismas && prev.iva_rate != null) merged.iva_rate = prev.iva_rate;
       if (!creditoTienePagos(prev)) merged.pagos_iniciales = nuevo.pagos_iniciales; else merged.pagos_iniciales = prev.pagos_iniciales;
       CARTERA[idx] = merged;
+      if (cambiaCondiciones) _actualizarDatosLegales(merged);
       if (cambiaCondiciones && MODAL_DESBLOQUEO_MOTIVO && typeof bitacoraAuto === 'function') {
         const camb = ['monto_otorgado','tasa_anual','tasa_moratoria','plazo','periodo_gracia','frecuencia','metodo','fecha_primer_pago','fecha_otorgamiento'].filter(k => JSON.stringify(prev[k]) !== JSON.stringify(merged[k])).map(k => `${k}: ${prev[k] ?? '—'} → ${merged[k]}`).join('; ');
         bitacoraAuto(merged.num_credito, 'Corrección', `Condiciones corregidas por error de captura (${MODAL_DESBLOQUEO_MOTIVO}): ${camb}`, 'Recalculado');
@@ -3315,6 +3316,7 @@ function guardarModal() {
 function guardarCalculadoraEnCartera() {
   if (!axioRequiere('capturar', 'Guardar créditos')) { return; }
   if (TABLA_ACTUAL.length === 0) { alert('Primero genera la tabla de amortización en la calculadora.'); return; }
+  if (!_validarGarantia(obtenerDatosLegales())) return;
   const numCredito = (document.getElementById('numCredito').value || '').trim();
   const cliente = (document.getElementById('cliente').value || '').trim();
   if (!numCredito || !cliente) { alert('Núm. de Crédito y Nombre del Cliente son requeridos.'); return; }
@@ -6122,6 +6124,12 @@ function limpiar() {
   ['resCuota','resTotal','resIntereses','resTasaPeriodo','resCAT','resUltimaFecha','resRatio'].forEach(id => document.getElementById(id).textContent = '—');
   document.getElementById('amortInfo').textContent = "Períodos: 0";
   TABLA_ACTUAL = [];
+  const tipo = document.getElementById('tipoGarantia');
+  tipo.value = 'sin'; tipo.dispatchEvent(new Event('change'));
+  document.querySelectorAll('#vehiculoBox input').forEach(e => { e.value = ''; });
+  document.getElementById('vehFacturasExtra').innerHTML = '';
+  document.getElementById('vehiculosExtra').innerHTML = '';
+  limpiarAnexos();
 }
 
 // PDF
@@ -6367,21 +6375,7 @@ function numeroEnteroALetras(num) {
 // ============================================================
 // HELPER: RECOPILAR TODOS LOS DATOS DEL FORMULARIO
 // ============================================================
-function obtenerDatosLegales() {
-  const v = id => (document.getElementById(id) ? document.getElementById(id).value : '').trim();
-  const chk = id => { const el = document.getElementById(id); return el ? !!el.checked : false; };
-  const monto = parseFloat(v('monto')) || 0;
-  const tasa = (parseFloat(v('tasa')) || 0) / 100;
-  const tasaMora = (parseFloat(v('tasaMora')) || 0) / 100;
-  const ivaRate = (parseFloat(v('iva')) || 0) / 100;
-  const plazo = parseInt(v('plazo')) || 0;
-  const grace = Math.max(0, parseInt(v('periodoGracia')) || 0);
-  const freq = v('frecuencia') || 'Mensual';
-  const metodo = v('metodoCalculo') || 'saldos';
-  const f = FRECUENCIAS[freq];
-  const i = tasa / f.periodos_anio;
-  const totalPeriodos = plazo + grace;
-
+function _totalesLegales({ monto, tasa, ivaRate, plazo, grace, metodo, i, f }) {
   // Cálculo de totales según método
   let cuota, totalIntereses, interesGraciaPorPeriodo, totalInteresesGracia, totalInteresesAmort;
   if (metodo === 'addon') {
@@ -6410,6 +6404,39 @@ function obtenerDatosLegales() {
   const totalIVA = totalIntereses * ivaRate;
   const totalPagarSinIVA = monto + totalIntereses;
   const totalPagar = totalPagarSinIVA + totalIVA;
+  return { cuota, totalIntereses, interesGraciaPorPeriodo, totalInteresesGracia, totalInteresesAmort, totalIVA, totalPagarSinIVA, totalPagar };
+}
+// Corrección de captura: los documentos a reimprimir toman las condiciones corregidas (no aplica a reestructuras)
+function _actualizarDatosLegales(c) {
+  const D = c.datos_legales;
+  if (!D) return;
+  const grace = c.periodo_gracia || 0, plazo = c.plazo - grace, f = FRECUENCIAS[c.frecuencia], metodo = c.metodo || 'saldos';
+  const monto = c.monto_otorgado, tasa = c.tasa_anual, i = tasa / f.periodos_anio;
+  const freqPlural = { 'Mensual':'mensualidades','Quincenal':'quincenas','Quincenal 15 y fin de mes':'quincenas','Semanal':'semanas','Catorcenal':'catorcenas' }[c.frecuencia] || 'mensualidades';
+  const fechaUlt = fechaPeriodo(c.fecha_primer_pago, c.frecuencia, c.plazo) || new Date();
+  c.datos_legales = Object.assign({}, D,
+    _totalesLegales({ monto, tasa, ivaRate: D.ivaRate, plazo, grace, metodo, i, f }),
+    { monto, tasa, tasaMora: c.tasa_moratoria, plazo, grace, totalPeriodos: c.plazo, freq: c.frecuencia, freqPlural, metodo, i,
+      montoLetra: numeroALetras(monto), fechaPrimerPago: c.fecha_primer_pago, fechaUlt: fechaISOLocal(fechaUlt),
+      fechaContrato: c.fecha_otorgamiento || D.fechaContrato });
+}
+function obtenerDatosLegales() {
+  const v = id => (document.getElementById(id) ? document.getElementById(id).value : '').trim();
+  const chk = id => { const el = document.getElementById(id); return el ? !!el.checked : false; };
+  const monto = parseFloat(v('monto')) || 0;
+  const tasa = (parseFloat(v('tasa')) || 0) / 100;
+  const tasaMora = (parseFloat(v('tasaMora')) || 0) / 100;
+  const ivaRate = (parseFloat(v('iva')) || 0) / 100;
+  const plazo = parseInt(v('plazo')) || 0;
+  const grace = Math.max(0, parseInt(v('periodoGracia')) || 0);
+  const freq = v('frecuencia') || 'Mensual';
+  const metodo = v('metodoCalculo') || 'saldos';
+  const f = FRECUENCIAS[freq];
+  const i = tasa / f.periodos_anio;
+  const totalPeriodos = plazo + grace;
+
+  const { cuota, totalIntereses, interesGraciaPorPeriodo, totalInteresesGracia, totalInteresesAmort, totalIVA, totalPagarSinIVA, totalPagar } =
+    _totalesLegales({ monto, tasa, ivaRate, plazo, grace, metodo, i, f });
 
   // Domicilio del cliente armado
   const domCliente = `${v('domCalle') || '—'}, Col. ${v('domColonia') || '—'}, ${v('domAlcaldia') || '—'}, C.P. ${v('domCP') || '—'}, ${v('domCiudad') || 'Ciudad de México'}`;

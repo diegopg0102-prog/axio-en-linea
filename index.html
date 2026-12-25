@@ -549,6 +549,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
   <div class="tab" data-panel="pagosrapidos">☑️ Pagos Rápidos</div>
   <div class="tab" data-panel="calendario">📅 Calendario</div>
   <div class="tab" data-panel="cobranza">📨 Cobranza &amp; Gestión</div>
+  <div class="tab" data-panel="whatsapp">💬 WhatsApp</div>
   <div class="tab" data-panel="riesgo">📈 Riesgo y Estrategia</div>
   <div class="tab" data-panel="gastos">💸 Gastos</div>
   <div class="tab" data-panel="inversionistas">🏦 Inversionistas</div>
@@ -1090,6 +1091,21 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
   </section>
 
   <!-- ===== GASTOS Y COSTOS OPERATIVOS ===== -->
+  <section class="panel" id="whatsapp">
+    <h3>💬 Recordatorios de hoy</h3>
+    <p style="font-size:12px;color:#666;">Nada se envía sin tu aprobación. Lo que no apruebes hoy caduca.</p>
+    <div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-primary" onclick="waDecidir('aprobado',true)">Aprobar todos</button>
+      <button class="btn btn-primary" onclick="waDecidir('aprobado')">Aprobar seleccionados</button>
+      <button class="btn" onclick="waDecidir('rechazado')">No enviar seleccionados</button>
+      <button class="btn" onclick="waCargar()">Actualizar</button>
+    </div>
+    <div id="waRecordatorios" style="overflow-x:auto;"></div>
+    <h3 style="margin-top:20px;">🧾 Comprobantes por validar</h3>
+    <p style="font-size:12px;color:#666;">Confirma en tu banco antes de registrar el pago.</p>
+    <div id="waComprobantes" style="overflow-x:auto;"></div>
+  </section>
+
   <section class="panel" id="gastos">
     <h2 class="section-title"><span class="icon">💸</span> Control de Gastos y Costos Operativos</h2>
 
@@ -4109,7 +4125,7 @@ function cambiarModoMora() {
 
 function abrirModalPago() {
   if (!axioRequiere('capturar', 'Registrar pagos')) { return; }
-  window.__compMeta = null; { const st = document.getElementById('p_comprobanteEstado'), fi = document.getElementById('p_comprobanteArchivo'); if (st) st.innerHTML = ''; if (fi) fi.value = ''; }
+  window.__compMeta = null; window.__waComp = null; { const st = document.getElementById('p_comprobanteEstado'), fi = document.getElementById('p_comprobanteArchivo'); if (st) st.innerHTML = ''; if (fi) fi.value = ''; }
   const num = document.getElementById('pagoCredito').value;
   if (!num) { alert('Selecciona un crédito primero.'); return; }
   const c = CARTERA.find(x => x.num_credito === num);
@@ -4283,6 +4299,7 @@ function guardarPagoYRecibo() {
   }
   PAGOS.push(pago);
   guardarPagos();
+  if (window.__waComp) { const w = window.__waComp; window.__waComp = null; if (w.num === num) waMarcarComprobante(w.id, 'aprobado'); }
 
   // Recalcular crédito desde TODOS sus abonos (fuente de verdad)
   recalcularCreditoDesdeAbonos(c);
@@ -13409,6 +13426,66 @@ document.querySelector('.tab[data-panel="documentos"]').addEventListener('click'
   document.addEventListener('keydown', function (e) { if (!visible && e.ctrlKey && e.shiftKey && (e.key === 'P' || e.key === 'p')) { e.preventDefault(); mostrar(); } });
   ajustar(); reloj(); raf = requestAnimationFrame(dibujar);
 })();
+</script>
+<script>
+// ===== WhatsApp: aprobación de recordatorios y validación de comprobantes =====
+let WA_REC = [], WA_COMP = [];
+const _waM = n => '$' + (Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const _waE = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+async function waCargar() {
+  const sb = window.__axioSb, r = document.getElementById('waRecordatorios'), k = document.getElementById('waComprobantes');
+  if (!sb) { r.innerHTML = k.innerHTML = 'Inicia sesión para ver esta sección.'; return; }
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
+  const [a, b] = await Promise.all([
+    sb.from('axio_recordatorios').select('*').gte('creado_en', hoy + 'T00:00:00-06:00').order('fecha_pago'),
+    sb.from('axio_comprobantes').select('*').eq('estado', 'por_validar').order('creado_en')]);
+  if (a.error || b.error) { r.innerHTML = k.innerHTML = 'No se pudo cargar: ' + _waE((a.error || b.error).message); return; }
+  WA_REC = a.data || []; WA_COMP = b.data || [];
+  r.innerHTML = !WA_REC.length ? 'No hay recordatorios hoy.' : '<table style="width:100%;font-size:12px;"><thead><tr><th><input type="checkbox" onclick="document.querySelectorAll(\'.wa-chk\').forEach(x => x.checked = this.checked)"></th><th>Crédito</th><th>Cliente</th><th>Teléfono</th><th class="num">Monto</th><th>Fecha de pago</th><th>Tipo</th><th>Estado</th></tr></thead><tbody>' +
+    WA_REC.map(x => `<tr><td>${['propuesto', 'aprobado', 'rechazado'].includes(x.estado) ? `<input type="checkbox" class="wa-chk" value="${Number(x.id)}">` : ''}</td><td>${_waE(x.num_credito)}</td><td>${_waE(x.cliente)}</td><td>${_waE(x.telefono || '—')}</td><td class="num">${_waM(x.monto)}</td><td>${_waE(x.fecha_pago)}</td><td>${_waE(x.tipo)}</td><td>${_waE(x.estado)}</td></tr>`).join('') + '</tbody></table>';
+  k.innerHTML = !WA_COMP.length ? 'No hay comprobantes pendientes.' : '<table style="width:100%;font-size:12px;"><thead><tr><th>Teléfono</th><th>Crédito</th><th class="num">Monto leído</th><th>Fecha</th><th>Clave de rastreo</th><th>Avisos</th><th>Acciones</th></tr></thead><tbody>' +
+    WA_COMP.map(x => { const d = x.datos || {}, id = Number(x.id);
+      const cred = x.num_credito ? _waE(x.num_credito) : `<select id="waCred${id}"><option value="">Elegir…</option>${CARTERA.filter(c => c.activo !== false && !_finalizado(c)).map(c => `<option value="${_waE(c.num_credito)}">${_waE(c.num_credito + ' — ' + c.nombre_cliente)}</option>`).join('')}</select>`;
+      const avisos = [x.posible_duplicado && '⚠️ Posible duplicado', !x.datos && 'No se pudo leer', ...(Array.isArray(d.advertencias) ? d.advertencias : [])].filter(Boolean).join(' · ');
+      return `<tr><td>${_waE(x.telefono)}</td><td>${cred}</td><td class="num">${d.monto != null ? _waM(d.monto) : '—'}</td><td>${_waE(d.fecha || '—')}</td><td>${_waE(d.clave_rastreo || d.folio || '—')}</td><td>${_waE(avisos)}</td><td style="white-space:nowrap;"><button class="btn" onclick="waVerArchivo(${id})">Ver</button> <button class="btn btn-primary" onclick="waRegistrar(${id})">Registrar pago</button> <button class="btn" onclick="waRechazarComprobante(${id})">Rechazar</button></td></tr>`; }).join('') + '</tbody></table>';
+}
+async function waDecidir(estado, todos) {
+  const ids = todos ? WA_REC.filter(x => x.estado === 'propuesto').map(x => x.id) : [...document.querySelectorAll('.wa-chk:checked')].map(x => Number(x.value));
+  if (!ids.length) { alert('No hay recordatorios seleccionados.'); return; }
+  if (estado === 'aprobado' && !confirm(`Vas a aprobar ${ids.length} mensaje(s) de WhatsApp. ¿Continuar?`)) return;
+  const res = await window.__axioSb.from('axio_recordatorios').update({ estado }).in('id', ids).select('id');
+  if (res.error || (res.data || []).length !== ids.length) alert('No se actualizaron todos. Solo el administrador puede aprobar.' + (res.error ? ' ' + res.error.message : ''));
+  waCargar();
+}
+async function waVerArchivo(id) {
+  const x = WA_COMP.find(y => y.id === id); if (!x) return;
+  const w = window.open('', '_blank');
+  const res = await window.__axioSb.storage.from('axio-comprobantes').createSignedUrl(x.archivo_path, 120);
+  if (res.error) { if (w) w.close(); alert('No se pudo abrir el archivo.'); return; }
+  if (w) w.location = res.data.signedUrl; else window.location = res.data.signedUrl;
+}
+async function waMarcarComprobante(id, estado) {
+  const res = await window.__axioSb.from('axio_comprobantes').update({ estado }).eq('id', id).select('id');
+  if (res.error || !(res.data || []).length) alert('El comprobante no se pudo marcar como ' + estado + '. Solo el administrador puede hacerlo; no lo registres dos veces.');
+  waCargar();
+}
+function waRechazarComprobante(id) { if (confirm('¿Rechazar este comprobante?')) waMarcarComprobante(id, 'rechazado'); }
+function waRegistrar(id) {
+  const x = WA_COMP.find(y => y.id === id); if (!x) return;
+  const num = x.num_credito || (document.getElementById('waCred' + id) || {}).value;
+  if (!num || !CARTERA.some(c => c.num_credito === num)) { alert('Elige un crédito válido.'); return; }
+  if (x.posible_duplicado && !confirm('Este comprobante parece repetido. ¿Continuar?')) return;
+  document.getElementById('modalPago').classList.remove('show');
+  registrarPagoAqui(num);
+  if (!document.getElementById('modalPago').classList.contains('show')) return;
+  const d = x.datos || {};
+  const set = (i, v) => { const el = document.getElementById(i); if (el && v != null && v !== '') { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); } };
+  set('p_fechaPago', d.fecha); set('p_montoRecibido', isFinite(parseFloat(d.monto)) ? parseFloat(d.monto).toFixed(2) : null);
+  const fp = document.getElementById('p_formaPago'); const op = [...fp.options].find(o => o.text === d.forma_pago); if (op) fp.value = op.value;
+  set('p_referencia', d.clave_rastreo || d.folio);
+  window.__compMeta = d; window.__waComp = { id, num };
+}
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.tab[data-panel="whatsapp"]')) waCargar(); });
 </script>
 </body>
 </html>

@@ -8016,81 +8016,75 @@ let WA_CURRENT_CREDIT = null;
 const WA_EMPRESA = 'GRUPO FINANCIERO AXIO';
 
 const WA_TEMPLATES = {
-  pre: ({cliente,numCredito,cuota,fechaProxPago,empresa}) =>
+  pre: ({cliente,numCredito,pagoMensual,desgloseMora,total,fechaProxPago,empresa}) =>
 `Hola ${cliente} 👋
 
 Le recordamos amablemente que su próximo pago del crédito *${numCredito}* está programado para el *${fechaProxPago}*.
 
-💰 Monto a pagar: *$${cuota}*
+💰 Pago del periodo: *$${pagoMensual}*${desgloseMora}
 
 Realice su pago a tiempo para evitar intereses moratorios y mantener su historial al corriente.
 
 Saludos cordiales,
 ${empresa}`,
 
-  dia: ({cliente,numCredito,cuota,fechaPago,empresa}) =>
+  dia: ({cliente,numCredito,pagoMensual,desgloseMora,fechaPago,empresa}) =>
 `Hola ${cliente} ⏰
 
-*Hoy ${fechaPago} es la fecha de pago* de su crédito *${numCredito}*.
+Su pago del crédito *${numCredito}*, con corte al *${fechaPago}*:
 
-💰 Monto: *$${cuota}*
+💰 Pago del periodo: *$${pagoMensual}*${desgloseMora}
 
 Le pedimos realizar su pago durante el día y enviarnos comprobante por este medio.
 
 ${empresa}`,
 
-  atraso1: ({cliente,numCredito,cuota,diasAtraso,moraAcum,empresa}) =>
+  atraso1: ({cliente,numCredito,desgloseAtraso,diasAtraso,empresa}) =>
 `Hola ${cliente} 👋
 
 Notamos que su pago del crédito *${numCredito}* presenta *${diasAtraso} día(s) de atraso*.
 
-💰 Pago vencido: *$${cuota}*
-${moraAcum>0?`📈 Mora acumulada: *$${moraAcum}*`:''}
+${desgloseAtraso}
 
 Regularice a la brevedad para evitar mayores cargos.
 
 ${empresa}`,
 
-  atraso2: ({cliente,numCredito,cuota,diasAtraso,moraAcum,saldo,empresa}) =>
+  atraso2: ({cliente,numCredito,desgloseAtraso,diasAtraso,empresa}) =>
 `Estimado(a) ${cliente},
 
 Su crédito *${numCredito}* presenta *${diasAtraso} días de atraso*.
 
-📊 Estado actual:
-• Pago vencido: *$${cuota}*
-• Mora: *$${moraAcum}*
-• Saldo: $${saldo}
+${desgloseAtraso}
 
 Le solicitamos contactarnos hoy mismo para regularizar o convenir.
 
 Atentamente,
 ${empresa}`,
 
-  atraso3: ({cliente,numCredito,diasAtraso,moraAcum,saldo,empresa}) =>
+  atraso3: ({cliente,numCredito,desgloseAtraso,diasAtraso,empresa}) =>
 `🔴 *AVISO IMPORTANTE* — ${cliente}
 
 Su crédito *${numCredito}* registra *${diasAtraso} días de atraso*.
 
-📊 Adeudo actualizado:
-• Mora: *$${moraAcum}*
-• Saldo: *$${saldo}*
+${desgloseAtraso}
 
 Comuníquese en 48 hrs para acordar solución (convenio, reestructura, liquidación). De no recibir respuesta, se turna a área legal.
 
 ${empresa}`,
 
-  atraso4: ({cliente,numCredito,diasAtraso,saldo,empresa}) =>
+  atraso4: ({cliente,numCredito,desgloseAtraso,diasAtraso,empresa}) =>
 `⚠️ *ÚLTIMO AVISO EXTRAJUDICIAL* — ${cliente}
 
 Su crédito *${numCredito}* presenta *${diasAtraso} días de atraso*. Su expediente está siendo turnado al departamento jurídico (título ejecutivo, art. 1391-IV C.Com).
 
-💼 Saldo exigible: *$${saldo}*
+${desgloseAtraso}
 
 Plazo final de *48 hrs* para regularizar o pactar convenio.
 
 ${empresa} · Área Jurídica`,
 
-  convenio: ({cliente,numCredito,saldo,empresa}) =>
+  convenio: ({cliente,numCredito,desgloseAtraso,empresa}) =>
 `Hola ${cliente},
 
 Para ayudarle a regularizar su crédito *${numCredito}*, en *${empresa}* podemos ofrecerle:
@@ -8099,7 +8093,7 @@ Para ayudarle a regularizar su crédito *${numCredito}*, en *${empresa}* podemos
 ✅ Condonación parcial de moratorios
 ✅ Reestructura con nueva tabla
 
-📊 Saldo: $${saldo}
+${desgloseAtraso}
 
 Responda este mensaje para evaluar opciones.
 
@@ -8122,20 +8116,36 @@ function calcularProximaFechaPago(c) {
   return f ? fechaLargaEs(f) : '—';
 }
 
+// Montos de cobranza a HOY: pago(s) del periodo + interés moratorio por día + IVA del moratorio.
+// (En créditos pausados o cerrados la mora queda congelada en esa fecha.)
+function montosCobranza(c) {
+  const an = analizarCredito(c, _fechaCongelada(c));
+  const ivaRate = (c.iva_rate != null ? c.iva_rate : 0.16);
+  const prox = an.proximaPendiente;
+  const vencidas = an.vencidas.length;
+  const pago = _r2(vencidas ? an.saldoVencido : (prox ? prox.pendiente : 0));
+  const mora = _r2(Math.max(an.moraDevengada - (c.mora_pagada || 0) - (c.mora_condonada || 0), 0));
+  const ivaMora = _r2(mora * ivaRate);
+  return { an, prox, vencidas, pago, mora, ivaMora, moraDiaria: _r2(an.moraDiaria * (1 + ivaRate)), total: _r2(pago + mora + ivaMora) };
+}
+
 function buildVarsWA(c) {
-  const fmt = n => (n||0).toLocaleString('es-MX',{minimumFractionDigits:2});
+  const fmt = n => (n||0).toLocaleString('es-MX',{minimumFractionDigits:2, maximumFractionDigits:2});
+  const m = montosCobranza(c);
+  const lineasMora = m.mora > 0 ? `\n📈 Interés moratorio: *$${fmt(m.mora)}*` + (m.ivaMora > 0 ? `\n🧾 IVA del moratorio: *$${fmt(m.ivaMora)}*` : '') : '';
+  const porDia = m.vencidas && m.moraDiaria > 0 && !_fechaCongelada(c) ? `\n_El moratorio aumenta $${fmt(m.moraDiaria)} por cada día adicional${m.ivaMora > 0 ? ' (IVA incluido)' : ''}._` : '';
+  const hoyTxt = new Date().toLocaleDateString('es-MX', {day:'2-digit', month:'long', year:'numeric'});
+  const etiqueta = m.vencidas > 1 ? `Pagos vencidos (${m.vencidas})` : m.vencidas ? 'Pago vencido' : 'Pago del periodo';
   return {
     cliente: c.nombre_cliente || 'Cliente',
     numCredito: c.num_credito,
-    monto: fmt(c.monto_otorgado),
-    cuota: fmt((c.dias_atraso || 0) > 0 ? (c.saldo_vencido || c.proxima_cuota || 0) : (c.proxima_cuota || c.cuota_con_iva || c.cuota)),
-    saldo: fmt(c.saldo_insoluto),
-    diasAtraso: c.dias_atraso || 0,
-    moraAcum: fmt(c.interes_moratorio_acumulado),
-    fechaPago: new Date().toLocaleDateString('es-MX', {day:'2-digit', month:'long', year:'numeric'}),
+    pagoMensual: fmt(m.pago),
+    total: fmt(m.total),
+    desgloseMora: m.mora > 0 ? `${lineasMora}\n✅ *Total a pagar: $${fmt(m.total)}*` : '',
+    desgloseAtraso: `📊 Adeudo al ${hoyTxt}:\n• ${etiqueta}: *$${fmt(m.pago)}*${lineasMora}\n✅ *Total a pagar hoy: $${fmt(m.total)}*${porDia}`,
+    diasAtraso: m.an.diasAtraso,
+    fechaPago: hoyTxt,
     fechaProxPago: calcularProximaFechaPago(c),
-    pagosRealizados: c.pagos_realizados || 0,
-    plazo: c.plazo || 0,
     empresa: WA_EMPRESA,
   };
 }
@@ -8144,9 +8154,10 @@ function abrirModalWhatsApp(numCredito) {
   const c = CARTERA.find(x => x.num_credito === numCredito);
   if (!c) { alert('Crédito no encontrado.'); return; }
   WA_CURRENT_CREDIT = c;
+  const m = montosCobranza(c);
+  const da = m.an.diasAtraso;
   document.getElementById('waInfoCredito').innerHTML =
-    `<strong>${c.num_credito}</strong> · ${c.nombre_cliente} · Cuota c/IVA: <strong>$${(c.cuota_con_iva||c.cuota||0).toLocaleString('es-MX',{minimumFractionDigits:2})}</strong> · Saldo: <strong>$${(c.saldo_insoluto||0).toLocaleString('es-MX',{minimumFractionDigits:2})}</strong> · Atraso: <strong>${c.dias_atraso||0} días</strong>`;
-  const da = c.dias_atraso || 0;
+    `<strong>${c.num_credito}</strong> · ${c.nombre_cliente} · ${m.vencidas ? 'Vencido' : 'Pago del periodo'}: <strong>${fmt$2(m.pago)}</strong> · Moratorio + IVA: <strong>${fmt$2(m.mora + m.ivaMora)}</strong> · Total: <strong>${fmt$2(m.total)}</strong> · Atraso: <strong>${da} días</strong>`;
   let sug = 'pre';
   if (c.estado === 'Liquidado') sug = 'liquidacion';
   else if (da === 0) sug = 'pre';
@@ -10834,8 +10845,7 @@ function recordatoriosPendientes() {
     if (!tipo) return;
     const clave = `${c.num_credito}|${p.periodo}|${tipo}`;
     if (enviados.has(clave)) return;
-    const pend = calcularPendientesCredito(c);
-    const monto = _r2(d >= 1 ? an.saldoVencido + pend.moraPendiente + pend.ivaMora : p.pendiente);
+    const monto = montosCobranza(c).total;
     lista.push({ c, p, d, tipo, clave, monto });
   });
   return lista.sort((a, b) => b.d - a.d);
@@ -10843,9 +10853,13 @@ function recordatoriosPendientes() {
 function textoRecordatorio(r) {
   const nombre = (r.c.nombre_cliente || '').split(' ')[0] || r.c.nombre_cliente;
   const f = fechaLargaEs(r.p.fecha_programada);
-  if (r.tipo === 'previo') return `Hola ${nombre}, te recordamos que el ${f} vence tu pago ${r.p.periodo} de ${r.c.plazo} del crédito ${r.c.num_credito} por ${fmt$2(r.monto)}. Gracias por tu puntualidad. — ${WA_EMPRESA}`;
-  if (r.tipo === 'hoy') return `Hola ${nombre}, hoy ${f} vence tu pago ${r.p.periodo} de ${r.c.plazo} del crédito ${r.c.num_credito} por ${fmt$2(r.monto)}. Si ya pagaste, envíanos tu comprobante. — ${WA_EMPRESA}`;
-  return `Hola ${nombre}, tu pago del crédito ${r.c.num_credito} que vencía el ${f} aún no se refleja (${r.d} día(s) de atraso). Para ponerte al corriente hoy: ${fmt$2(r.monto)}, que incluye interés moratorio. Si ya pagaste, envíanos tu comprobante. — ${WA_EMPRESA}`;
+  const m = montosCobranza(r.c);
+  const iva = m.ivaMora > 0 ? ` + IVA del moratorio ${fmt$2(m.ivaMora)}` : '';
+  const detalle = m.mora > 0 ? ` (pago ${fmt$2(m.pago)} + interés moratorio ${fmt$2(m.mora)}${iva})` : '';
+  if (r.tipo === 'previo') return `Hola ${nombre}, te recordamos que el ${f} vence tu pago ${r.p.periodo} de ${r.c.plazo} del crédito ${r.c.num_credito}. Total a pagar: ${fmt$2(m.total)}${detalle}. Gracias por tu puntualidad. — ${WA_EMPRESA}`;
+  if (r.tipo === 'hoy') return `Hola ${nombre}, hoy ${f} vence tu pago ${r.p.periodo} de ${r.c.plazo} del crédito ${r.c.num_credito}. Total a pagar: ${fmt$2(m.total)}${detalle}. Si ya pagaste, envíanos tu comprobante. — ${WA_EMPRESA}`;
+  const porDia = m.moraDiaria > 0 ? ` El moratorio aumenta ${fmt$2(m.moraDiaria)} por día.` : '';
+  return `Hola ${nombre}, tu pago del crédito ${r.c.num_credito} que vencía el ${f} aún no se refleja (${r.d} día(s) de atraso). Para ponerte al corriente hoy: ${fmt$2(m.total)}${detalle}.${porDia} Si ya pagaste, envíanos tu comprobante. — ${WA_EMPRESA}`;
 }
 function marcarRecordatorio(clave, canal) {
   if (!axioRequiere('capturar', 'Registrar recordatorios')) return;

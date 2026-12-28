@@ -6793,6 +6793,10 @@ async function exportarContrato(datosOverride, tablaOverride) {
     { title: 'LECTURA Y CONSENTIMIENTO',
       text: `"EL ACREDITADO" y sus garantes declaran que leyeron este contrato, que se les explicó su contenido, en particular las tasas, el costo total${esAuto ? ', la prenda y su ejecución' : ''}, y que lo firman libremente.` }
   ].filter(Boolean);
+  if (D.unificacion) {
+    const detalle = D.unificacion.map(u => `contrato o crédito ${u.numCredito}${u.fecha ? ' del ' + fechaLargaEs(u.fecha) : ''}: capital ${$f(u.capital)}${u.vencido ? ' e intereses, moratorios e IVA ' + $f(u.vencido) : ''}`).join('; ');
+    clausulas[0].text = `"EL ACREDITADO" reconoce adeudar a "EL ACREDITANTE" las cantidades derivadas de: ${detalle}. "EL ACREDITANTE" otorga a "EL ACREDITADO" un crédito simple por ${$f(D.monto)} M.N. (${D.montoLetra}), que las partes convienen aplicar en su totalidad al pago de dichos adeudos, sin entrega de dinero en efectivo ni transferencia. ${D.unificacion.some(u => u.vencido) ? 'Las partes convienen expresamente en capitalizar los intereses y moratorios señalados, así como su impuesto al valor agregado, en términos del artículo 363 del Código de Comercio. ' : 'Los intereses, moratorios e IVA anteriores quedan condonados. '}La firma de este contrato hace prueba de la disposición del crédito. Este contrato se rige por los artículos 291 a 301 de la LGTOC y 75 y 78 del Código de Comercio.`;
+  }
 
   // Renumerar y renderizar dinámicamente
   const ordinales = [
@@ -13530,8 +13534,128 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
   function totales(l) {
     return { creditos: l.length, saldo_capital: suma(l, 'saldo_capital'), exigible_hoy: suma(l, 'exigible_hoy'), total_para_liquidar_hoy: suma(l, 'total_para_liquidar_hoy'), en_atraso: l.filter(function (x) { return x.dias_atraso > 0; }).length };
   }
+
+  // ---------- Operaciones: se PREPARAN aquí; solo se aplican cuando el usuario pulsa el botón ----------
+  var tarjetas = [];
+  var finDe = function (cred) { return generarEsquemaCredito(cred); };
+  function condiciones(a) {
+    var n = { tasa_anual: a.tasa_anual_pct / 100, tasa_moratoria: a.tasa_moratoria_pct / 100, plazo: parseInt(a.plazo), periodo_gracia: parseInt(a.periodo_gracia) || 0, frecuencia: a.frecuencia, metodo: a.metodo, fecha_primer_pago: a.fecha_primer_pago };
+    if (!(n.tasa_anual >= 0) || !(n.tasa_moratoria >= 0) || !(n.plazo >= 1) || n.periodo_gracia >= n.plazo || !FRECUENCIAS[n.frecuencia] || ['saldos', 'addon', 'bullet'].indexOf(n.metodo) < 0 || !/^\d{4}-\d{2}-\d{2}$/.test(n.fecha_primer_pago || '') || n.fecha_primer_pago < hoyISO()) throw new Error('Condiciones incompletas o no válidas (tasas, plazo, gracia, frecuencia, método o fecha del primer pago no anterior a hoy).');
+    return n;
+  }
+  function credito(num) { var c = CARTERA.find(function (x) { return x.num_credito === num; }); if (!c || c.activo === false) throw new Error('No existe un crédito activo ' + num); if (_finalizado(c)) throw new Error(num + ' ya está liquidado o cerrado.'); return c; }
+  function calcularUnificacion(a) {
+    var nums = Array.from(new Set(a.creditos || [])), l = nums.map(credito);
+    if (l.length < 2) throw new Error('Se necesitan al menos dos créditos.');
+    if (new Set(l.map(function (c) { return _normNombre(c.nombre_cliente); })).size > 1) throw new Error('Los créditos son de clientes distintos.');
+    l.forEach(function (c) {
+      var D = c.datos_legales || {};
+      if (c.pausado) throw new Error(c.num_credito + ' está pausado; reanúdalo primero.');
+      if ((D.tipoGarantia && D.tipoGarantia !== 'sin') || D.incluirAval || D.incluirOS) throw new Error(c.num_credito + ' tiene garantía, aval u obligado solidario. Esa unificación debe prepararse a mano para no perderlos.');
+    });
+    var iva = l[0].iva_rate != null ? l[0].iva_rate : 0.16;
+    if (l.some(function (c) { return (c.iva_rate != null ? c.iva_rate : 0.16) !== iva; })) throw new Error('Los créditos tienen IVA distinto.');
+    if (a.vencidos !== 'capitalizar' && a.vencidos !== 'condonar') throw new Error('Falta decidir qué hacer con intereses vencidos y moratorios.');
+    var det = l.map(function (c) { var total = montoLiquidacion(c), capital = _r2(c.saldo_insoluto); return { c: c, capital: capital, total: total, adeudo: _r2(total - capital), mora: _r2(montosCobranza(c).mora + montosCobranza(c).ivaMora) }; });
+    var capital = _r2(det.reduce(function (t, x) { return t + x.capital; }, 0));
+    var vencido = _r2(det.reduce(function (t, x) { return t + x.adeudo; }, 0));
+    var K = a.vencidos === 'capitalizar' ? vencido : 0;
+    var nuevo = Object.assign({ monto_otorgado: _r2(capital + K), iva_rate: iva }, condiciones(a));
+    var esq = finDe(nuevo), f = esq.find(function (p) { return !p.en_gracia; }) || esq[0];
+    return { det: det, capital: capital, vencido: vencido, K: K, nuevo: nuevo, esq: esq, cuota: f.cuota, cuotaSinIva: f.cuota_sin_iva };
+  }
+  function folioUnificado() { var y = new Date().getFullYear(), n = 1; while (CARTERA.some(function (x) { return x.num_credito === 'AX-' + y + '-U' + String(n).padStart(2, '0'); })) n++; return 'AX-' + y + '-U' + String(n).padStart(2, '0'); }
+  function base(r) { return r.det.map(function (x) { return x.c; }).filter(function (c) { return c.datos_legales && _esValorReal(c.datos_legales.cliente); }).sort(function (x, y) { return String(y.fecha_otorgamiento).localeCompare(String(x.fecha_otorgamiento)); })[0]; }
+  function datosContrato(r, numNuevo, nuevo) {
+    var b = base(r); if (!b) return null;
+    var tmp = Object.assign({}, nuevo, { datos_legales: Object.assign({}, obtenerDatosLegales(), JSON.parse(JSON.stringify(b.datos_legales)), {
+      versionContrato: 2, numCredito: numNuevo, ivaRate: nuevo.iva_rate, comisionApertura: 0, destino: nuevo.destino, fechaContrato: nuevo.fecha_otorgamiento,
+      tipoGarantia: 'sin', vehiculo: null, vehiculosExtra: [], incluirAval: false, incluirOS: false,
+      unificacion: r.det.map(function (x) { return { numCredito: x.c.num_credito, fecha: x.c.fecha_otorgamiento, capital: x.capital, vencido: r.K ? x.adeudo : 0 }; }) }) });
+    var actual = obtenerDatosLegales();
+    ['axioRepresentante', 'axioDomicilio', 'axioRfc', 'axioEscritura'].forEach(function (k) { if (!_esValorReal(tmp.datos_legales[k])) tmp.datos_legales[k] = actual[k]; });
+    _actualizarDatosLegales(tmp);
+    return tmp.datos_legales;
+  }
+  function aplicarUnificacion(a, montoVisto) {
+    if (!axioRequiere('borrar', 'Unificar créditos')) return null;
+    var r = calcularUnificacion(a);
+    if (Math.abs(r.nuevo.monto_otorgado - montoVisto) > 0.009) throw new Error('Las cifras cambiaron desde que se preparó. Pide la unificación otra vez.');
+    var motivo = (a.motivo || '').trim(); if (!motivo) throw new Error('Falta el motivo.');
+    var nums = r.det.map(function (x) { return x.c.num_credito; }), numNuevo = folioUnificado(), hoy = hoyISO();
+    if (!confirm('¿Unificar ' + nums.join(', ') + '?\n\n• Se cierran con movimientos SIN EFECTIVO.\n• Se crea ' + numNuevo + ' por ' + fmt$2(r.nuevo.monto_otorgado) + ', cuota ' + fmt$2(r.cuota) + ' con IVA.\n' + (r.K ? '• Se capitalizan ' + fmt$2(r.K) + ' de intereses, moratorios e IVA.' : '• Se condonan ' + fmt$2(r.vencido) + ' de intereses, moratorios e IVA.') + '\n\nHazlo cuando el cliente haya aceptado. No hay botón para deshacer.')) return null;
+    var c0 = base(r) || r.det[0].c;
+    var nuevo = Object.assign({ num_credito: numNuevo, id_cliente: c0.id_cliente, nombre_cliente: c0.nombre_cliente, tipo_credito: c0.tipo_credito || 'Personal', telefono: c0.telefono || '', email: c0.email || '',
+      destino: 'Liquidación de los créditos ' + nums.join(', '), fecha_otorgamiento: hoy, plazo_amortizacion: r.nuevo.plazo - r.nuevo.periodo_gracia, activo: true, estado: 'Vigente', pagos_iniciales: 0,
+      reestructura_origen: nums.join(', '), reestructura_raiz: numNuevo, interes_capitalizado: r.K, motivo_reestructura: motivo }, r.nuevo);
+    var D = datosContrato(r, numNuevo, nuevo); if (D) nuevo.datos_legales = D;
+    nuevo.cuota = r.cuotaSinIva;
+    nuevo.tabla_amortizacion = r.esq.map(function (p) { return { n: p.periodo, fecha: p.fecha_programada, saldoIni: p.saldo_inicio, capital: p.capital, interes: p.interes, iva: p.iva, pago: p.cuota, saldoFin: p.saldo_fin, esGracia: p.en_gracia, metodo: nuevo.metodo }; });
+    r.det.forEach(function (x) {
+      var c = x.c, cierre = { id_pago: nuevoIdPago(c.num_credito), num_credito: c.num_credito, nombre_cliente: c.nombre_cliente, periodo: (analizarCredito(c).proximaPendiente || {}).periodo || null, fecha_programada: null, fecha_pago_real: hoy,
+        tipo: 'Reestructura (sin efectivo)', no_efectivo: true, credito_reestructura: numNuevo, forma_pago: 'Reestructura', referencia: numNuevo, capital: x.capital, interes: 0, iva: 0, iva_mora: 0, mora: 0, pago_total: x.capital,
+        registrado_por: window.AXIO_USUARIO || 'Usuario local', notas: 'Saldo unificado en ' + numNuevo + '. Motivo: ' + motivo, creado_en: new Date().toISOString() };
+      PAGOS.push(cierre);
+      c.reestructurado_en = hoy; c.credito_reestructura = numNuevo; c.motivo_reestructura = motivo;
+      recalcularCreditoDesdeAbonos(c, { forzar: true }); cierre.saldo_insoluto = c.saldo_insoluto;
+      bitacoraAuto(c.num_credito, 'Reestructura', 'Unificado en ' + numNuevo + ': capital ' + fmt$2(x.capital) + '. Motivo: ' + motivo, 'Cerrado por reestructura');
+    });
+    CARTERA.push(nuevo); recalcularCreditoDesdeAbonos(nuevo);
+    guardarPagos(); guardarCartera();
+    bitacoraAuto(numNuevo, 'Reestructura', 'Alta por unificación de ' + nums.join(', ') + ': ' + fmt$2(nuevo.monto_otorgado) + ', cuota ' + fmt$2(r.cuota) + ' con IVA.', 'Vigente');
+    refreshAll();
+    return nuevo;
+  }
+  function boton(texto, fn) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-primary'; b.style.marginTop = '8px'; b.textContent = texto; b.addEventListener('click', function () { try { fn(b); } catch (e) { alert(e.message); } }); return b; }
+  function tarjeta(titulo, lineas, b) { var d = document.createElement('div'); d.className = 'aiM aiT'; d.textContent = titulo + '\n' + lineas.join('\n') + '\n'; d.appendChild(b); tarjetas.push(d); }
+  var poner = function (id, v) { var el = document.getElementById(id); if (el && v != null) { el.value = v; el.dispatchEvent(new Event('change')); } };
+  function operacion(nombre, a) {
+    if (nombre === 'preparar_unificacion') {
+      var r = calcularUnificacion(a), monto = r.nuevo.monto_otorgado, b0 = base(r);
+      var res = { creditos: r.det.map(function (x) { return { credito: x.c.num_credito, capital: x.capital, intereses_moratorios_e_iva: x.adeudo, de_ellos_moratorio_con_iva: x.mora, total_adeudado_hoy: x.total }; }), capital: r.capital, intereses_moratorios_e_iva_al_dia: r.vencido, capitalizado: r.K, monto_nuevo_credito: monto, cuota_con_iva: r.cuota, total_a_pagar: _r2(r.esq.reduce(function (t, p) { return t + p.cuota; }, 0)), contrato_disponible: !!b0 };
+      tarjeta('🔗 Unificación preparada (aún sin aplicar)', ['Nuevo crédito: ' + fmt$2(monto), r.nuevo.plazo + ' pagos ' + frecuenciaPlural(r.nuevo.frecuencia) + ' de ' + fmt$2(r.cuota) + ' con IVA', (r.K ? 'Capitaliza ' : 'Condona ') + fmt$2(r.vencido) + ' de intereses, moratorios e IVA a la fecha'],
+        boton('Revisar y confirmar', function (bt) {
+          var n = aplicarUnificacion(a, monto); if (!n) return;
+          bt.textContent = '✅ Creado ' + n.num_credito; bt.disabled = true;
+          if (n.datos_legales) bt.parentNode.appendChild(boton('📜 Generar contrato', function () { exportarContrato(n.datos_legales, _tablaReimpresionDesdeCredito(n)); }));
+        }));
+      return res;
+    }
+    if (nombre === 'preparar_reestructura') {
+      var c = credito(a.credito), n = condiciones(a);
+      if (a.vencidos !== 'capitalizar' && a.vencidos !== 'condonar') throw new Error('Falta decidir qué hacer con los vencidos.');
+      var an = analizarCredito(c), v = _r2(an.interesVencido + (c.interes_moratorio_acumulado || 0)), K = a.vencidos === 'capitalizar' ? v : 0;
+      var nuevo = Object.assign({ monto_otorgado: _r2(c.saldo_insoluto + K), iva_rate: c.iva_rate != null ? c.iva_rate : 0.16 }, n);
+      var esq = finDe(nuevo), f = esq.find(function (p) { return !p.en_gracia; }) || esq[0];
+      tarjeta('🔄 Reestructura de ' + c.num_credito + ' (aún sin aplicar)', ['Nuevo crédito: ' + fmt$2(nuevo.monto_otorgado), n.plazo + ' pagos ' + frecuenciaPlural(n.frecuencia) + ' de ' + fmt$2(f.cuota) + ' con IVA'],
+        boton('Abrir reestructura', function () {
+          abrirReestructura(c.num_credito);
+          poner('re_tasa', a.tasa_anual_pct); poner('re_tasaMora', a.tasa_moratoria_pct); poner('re_plazo', n.plazo); poner('re_gracia', n.periodo_gracia); poner('re_frecuencia', n.frecuencia); poner('re_metodo', n.metodo); poner('re_fechaPrimerPago', n.fecha_primer_pago); poner('re_motivo', a.motivo || '');
+          document.getElementById('re_capitalizar').checked = !!K; previewReestructura(); box.style.display = 'none';
+        }));
+      return { capital: c.saldo_insoluto, intereses_y_moratorios_vencidos: v, capitalizado: K, monto_nuevo_credito: nuevo.monto_otorgado, cuota_con_iva: f.cuota };
+    }
+    var n2 = condiciones(a);
+    if (!(a.monto > 0) || !(a.cliente || '').trim()) throw new Error('Faltan cliente o monto.');
+    var previo = listarClientesGuardados().find(function (y) { return _normNombre(y.nombre) === _normNombre(a.cliente); });
+    var e2 = finDe(Object.assign({ monto_otorgado: a.monto, iva_rate: 0.16 }, n2)), f2 = e2.find(function (p) { return !p.en_gracia; }) || e2[0];
+    tarjeta('📜 Contrato nuevo para ' + a.cliente, [fmt$2(a.monto) + ', ' + n2.plazo + ' pagos ' + frecuenciaPlural(n2.frecuencia) + ' de ' + fmt$2(f2.cuota) + ' con IVA'],
+      boton('Llenar la Calculadora', function () {
+        document.querySelector('.tab[data-panel="calculadora"]').click();
+        ['cliente', 'rfc', 'curp', 'ine', 'ocupacion', 'telefono', 'emailCliente', 'domCalle', 'domColonia', 'domAlcaldia', 'domCP'].forEach(function (id) { poner(id, ''); });
+        if (previo) { var sel = document.getElementById('calc_clienteExistente'); if (sel) { if (![].some.call(sel.options, function (o) { return o.value === previo.clave; })) sel.add(new Option(previo.nombre, previo.clave)); sel.value = previo.clave; cargarClienteEnCalculadora(); } }
+        else poner('cliente', a.cliente);
+        var y = new Date().getFullYear(), k = 1; while (CARTERA.some(function (x) { return x.num_credito === 'CR-' + y + '-' + String(k).padStart(4, '0'); })) k++;
+        poner('numCredito', 'CR-' + y + '-' + String(k).padStart(4, '0')); poner('monto', a.monto); poner('tasa', a.tasa_anual_pct); poner('tasaMora', a.tasa_moratoria_pct);
+        poner('plazo', n2.plazo - n2.periodo_gracia); poner('periodoGracia', n2.periodo_gracia); poner('frecuencia', n2.frecuencia); poner('metodoCalculo', n2.metodo); poner('fechaPrimerPago', n2.fecha_primer_pago); poner('fechaContrato', hoyISO()); poner('iva', 16);
+        generarTabla(); box.style.display = 'none';
+        alert('Calculadora llena. Revisa datos del cliente, garantía y aval antes de generar el contrato o guardar en cartera.');
+      }));
+    return { cuota_con_iva: f2.cuota, cliente_registrado: !!previo };
+  }
   function ejecutar(nombre, a) {
     a = a || {};
+    if (nombre.indexOf('preparar_') === 0) return operacion(nombre, a);
     if (nombre === 'buscar_creditos') {
       var l = vivos().filter(function (c) { return coincide(c.nombre_cliente + ' ' + c.num_credito, a.busqueda); }).map(ficha);
       return { resultados: l, totales: totales(l) };
@@ -13558,7 +13682,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
   css.textContent = '#aiBtn{position:fixed;right:18px;bottom:18px;z-index:900;background:#0B2545;color:#fff;border:0;border-radius:28px;padding:13px 18px;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.3);display:none}' +
     '#aiBox{position:fixed;right:18px;bottom:78px;z-index:901;width:390px;max-width:calc(100vw - 36px);height:540px;max-height:calc(100vh - 100px);background:#fff;color:#1f2937;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.35);display:none;flex-direction:column;overflow:hidden}' +
     '#aiHead{background:#0B2545;color:#fff;padding:10px 14px;font-weight:700;display:flex;gap:10px;align-items:center}#aiHead span{flex:1}#aiHead button{background:transparent;border:0;color:#fff;cursor:pointer}' +
-    '#aiMsgs{flex:1;overflow-y:auto;padding:12px;font-size:13px}.aiM{white-space:pre-wrap;padding:8px 11px;border-radius:10px;margin-bottom:8px;max-width:90%;background:#F3F4F6}.aiU{background:#0E7C7B;color:#fff;margin-left:auto}' +
+    '#aiMsgs{flex:1;overflow-y:auto;padding:12px;font-size:13px}.aiM{white-space:pre-wrap;padding:8px 11px;border-radius:10px;margin-bottom:8px;max-width:90%;background:#F3F4F6}.aiT{border:2px solid #D4AF37}.aiU{background:#0E7C7B;color:#fff;margin-left:auto}' +
     '#aiForm{display:flex;gap:6px;padding:10px;border-top:1px solid #E5E7EB}#aiIn{flex:1;font-size:16px;padding:8px;border:1px solid #D1D5DB;border-radius:8px}@media print{#aiBtn,#aiBox{display:none!important}}';
   document.head.appendChild(css);
   var btn = document.createElement('button'); btn.id = 'aiBtn'; btn.type = 'button'; btn.textContent = '🤖 Asistente';
@@ -13567,7 +13691,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
   document.body.appendChild(box); document.body.appendChild(btn);
   var msgs = box.querySelector('#aiMsgs'), input = box.querySelector('#aiIn');
   function pinta(t, yo) { var d = document.createElement('div'); d.className = 'aiM' + (yo ? ' aiU' : ''); d.textContent = t; msgs.appendChild(d); msgs.scrollTop = msgs.scrollHeight; return d; }
-  function nueva() { H = []; msgs.textContent = ''; pinta('Pregúntame sobre créditos, saldos, pagos, atrasos, gastos o inversionistas. Solo consulto, no modifico nada.'); }
+  function nueva() { tarjetas = []; H = []; msgs.textContent = ''; pinta('Pregúntame sobre créditos, saldos, pagos, atrasos, gastos o inversionistas. Puedo preparar contratos, reestructuras y unificaciones; nada se aplica sin que tú pulses el botón.'); }
   btn.addEventListener('click', function () { box.style.display = box.style.display === 'flex' ? 'none' : 'flex'; if (!msgs.childNodes.length) nueva(); input.focus(); });
   box.querySelector('#aiCerrar').addEventListener('click', function () { box.style.display = 'none'; });
   box.querySelector('#aiNueva').addEventListener('click', function () { if (!ocupado) nueva(); });
@@ -13575,7 +13699,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
     e.preventDefault();
     var q = input.value.trim(); if (!q || ocupado) return;
     ocupado = true; input.value = ''; pinta(q, true);
-    var espera = pinta('Consultando…'), inicio = H.length;
+    var espera = pinta('Consultando…'), inicio = H.length; tarjetas = [];
     H.push({ role: 'user', content: q });
     try {
       var fin = false;
@@ -13596,6 +13720,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
       }
       if (!fin) throw new Error('La consulta requirió demasiados pasos; hazla más específica.');
     } catch (err) { H.length = inicio; espera.textContent = '⚠️ ' + err.message; }
+    tarjetas.forEach(function (t) { msgs.appendChild(t); }); tarjetas = [];
     ocupado = false; msgs.scrollTop = msgs.scrollHeight;
   });
   setInterval(function () { var ok = !!(window.__axioSb && window.AXIO_ROL); btn.style.display = ok ? 'block' : 'none'; if (!ok && H.length) { box.style.display = 'none'; nueva(); } else if (!ok) box.style.display = 'none'; }, 1000);

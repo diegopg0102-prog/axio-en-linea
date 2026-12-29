@@ -2723,9 +2723,14 @@ const fmtFechaLarga = d => { if(!d) return ""; const dt = (typeof d==='string')?
 // ============================================================
 // KPIs
 // ============================================================
+// Un crédito cuenta en la contabilidad si está activo o si tiene pagos registrados (aunque esté desactivado)
+function cuentaContable(c) {
+  return c.activo !== false || (parseInt(c.pagos_iniciales) || 0) > 0 ||
+    (typeof PAGOS !== 'undefined' && PAGOS.some(p => p.num_credito === c.num_credito && !p.no_efectivo && !p.cancelado));
+}
+
 function calcularKPIs() {
-  // Solo considera créditos marcados como ACTIVOS en la cartera
-  const cs = CARTERA.filter(c => c.activo !== false);
+  const cs = CARTERA.filter(cuentaContable);
   const activos = cs.filter(c => !_finalizado(c));
   // Un crédito pausado se clasifica por sus días de atraso congelados (el saldo sigue en cartera)
   const _est = c => c.estado === 'Pausado' ? ((c.dias_atraso || 0) > 180 ? 'Castigado' : (c.dias_atraso || 0) >= 90 ? 'Vencido' : 'Vigente') : c.estado;
@@ -2736,14 +2741,18 @@ function calcularKPIs() {
 
   const sumBy = (arr, k) => arr.reduce((s,x)=>s+(x[k]||0), 0);
   const saldoTotal = sumBy(activos, "saldo_insoluto");
-  const capitalColocado = sumBy(cs, "monto_otorgado");
-  const capitalPagado = sumBy(cs, "capital_pagado");
+  // Una reestructura no es dinero nuevo ni su cierre es capital cobrado: se excluyen para no duplicar
+  const originales = cs.filter(c => !c.reestructura_origen);
+  const nums = new Set(cs.map(c => c.num_credito));
+  const trasladado = (typeof PAGOS !== 'undefined' ? PAGOS : []).filter(p => p.no_efectivo && !p.cancelado && nums.has(p.num_credito)).reduce((s,p)=>s+(+p.capital||0),0);
+  const capitalColocado = sumBy(originales, "monto_otorgado");
+  const capitalPagado = sumBy(cs, "capital_pagado") - trasladado;
   const interesesCobrados = sumBy(cs, "interes_pagado");
 
-  const ticketPromedio = cs.length ? capitalColocado / cs.length : 0;
+  const ticketPromedio = originales.length ? capitalColocado / originales.length : 0;
   const plazoPromedio = cs.length ? cs.reduce((s,c)=>s+c.plazo,0) / cs.length : 0;
-  const tasaPond = sumBy(cs, "monto_otorgado") > 0
-    ? cs.reduce((s,c)=>s+c.monto_otorgado*c.tasa_anual,0) / sumBy(cs, "monto_otorgado")
+  const tasaPond = capitalColocado > 0
+    ? originales.reduce((s,c)=>s+c.monto_otorgado*c.tasa_anual,0) / capitalColocado
     : 0;
   const cuotaTotalMensual = vigentes.reduce((s,c)=>{
     const f = FRECUENCIAS[c.frecuencia];
@@ -2796,7 +2805,7 @@ function kpiCard(label, value, sub="", color="") {
 
 function renderKPIs() {
   const KPI = calcularKPIs();
-  const cartActivos = CARTERA.filter(c => c.activo !== false);
+  const cartActivos = CARTERA.filter(cuentaContable);
   const totalGuardados = CARTERA.length;
 
   document.getElementById('kpiCartera').innerHTML = [
@@ -2849,8 +2858,8 @@ function renderCharts() {
   Object.values(CHARTS).forEach(ch => { try { ch.destroy(); } catch(e){} });
   CHARTS = {};
 
-  // Solo créditos activos
-  const activos = CARTERA.filter(c => c.activo !== false);
+  // Créditos que cuentan en la contabilidad
+  const activos = CARTERA.filter(cuentaContable);
 
   // Bucket
   const buckets = [
@@ -3551,7 +3560,7 @@ function exportarDashboardExcel() {
   const KPI = calcularKPIs();
   const wb = XLSX.utils.book_new();
   const today = hoyISO();
-  const cartActivos = CARTERA.filter(c => c.activo !== false);
+  const cartActivos = CARTERA.filter(cuentaContable);
 
   // ----- Hoja 1: KPIs (Resumen Ejecutivo) -----
   const kpisAOA = [
@@ -3692,7 +3701,7 @@ function exportarDashboardPDF() {
   const M = 40;
   const today = hoyISO();
   const KPI = calcularKPIs();
-  const cartActivos = CARTERA.filter(c => c.activo !== false);
+  const cartActivos = CARTERA.filter(cuentaContable);
 
   // ----- Página 1: Cover ejecutivo + KPIs principales -----
   pdfHeaderLegal(doc, 'DASHBOARD DE CARTERA — REPORTE EJECUTIVO');
@@ -8457,20 +8466,23 @@ function renderBalanceFinanciero() {
   const egTotal = gastosPeriodo.reduce((s,g)=>s+(parseFloat(g.total)||0),0);
   const egSubtotal = gastosPeriodo.reduce((s,g)=>s+(parseFloat(g.subtotal)||0),0);
   const egIVA = gastosPeriodo.reduce((s,g)=>s+(parseFloat(g.iva)||0),0);
+  const rendData = () => (typeof PAGOS_INV !== 'undefined' ? PAGOS_INV : []);
+  const rendPeriodo = rendData().filter(p => _enRango(p.fecha || p.creado_en, ini, fin));
+  const rend = rendPeriodo.reduce((s,p)=>s+(parseFloat(p.monto)||0),0);
 
   // El "ingreso operativo" para utilidad es interés + mora (NO el capital, ese se recupera de la inversión)
   const ingresoOperativo = ingInteres + ingMora + ((typeof interesCapitalizadoReconocido === 'function') ? interesCapitalizadoReconocido(ini, fin) : 0);
-  const utilidad = ingresoOperativo - egSubtotal; // utilidad antes de impuestos (ex IVA)
+  const utilidad = ingresoOperativo - egSubtotal - rend; // utilidad antes de impuestos (ex IVA)
   const margen = ingresoOperativo > 0 ? (utilidad / ingresoOperativo * 100) : 0;
-  const flujoNeto = ingTotal - egTotal;
+  const flujoNeto = ingTotal - egTotal - rend;
 
   // KPIs
   if (typeof kpiCard === 'function') {
     document.getElementById('kpiBalance').innerHTML = [
       kpiCard('Ingresos Totales (Caja)', fmt(ingTotal), `${pagosPeriodo.length} pagos cobrados`, 'gold'),
-      kpiCard('Egresos Totales (Caja)', fmt(egTotal), `${gastosPeriodo.length} gastos registrados`, 'red'),
+      kpiCard('Egresos Totales (Caja)', fmt(egTotal + rend), `${gastosPeriodo.length} gastos · ${rendPeriodo.length} pagos a inversionistas`, 'red'),
       kpiCard('Flujo de Caja Neto', fmt(flujoNeto), flujoNeto >= 0 ? '✅ Positivo' : '⚠️ Negativo', flujoNeto >= 0 ? '' : 'red'),
-      kpiCard('Utilidad Operativa', fmt(utilidad), `Margen ${margen.toFixed(1)}% (interés+mora vs gastos)`, utilidad >= 0 ? 'gold' : 'red'),
+      kpiCard('Utilidad Operativa', fmt(utilidad), `Margen ${margen.toFixed(1)}% · interés+mora − gastos − rendimientos`, utilidad >= 0 ? 'gold' : 'red'),
     ].join('');
   }
 
@@ -8491,8 +8503,9 @@ function renderBalanceFinanciero() {
   document.getElementById('desgloseEgresos').innerHTML = (cats.length === 0
     ? '<em style="color:#888;">Sin gastos registrados en este periodo.</em>'
     : cats.map(([cat,monto]) => `<div style="display:flex;justify-content:space-between;"><span>• ${cat}</span><strong>${fmt(monto)}</strong></div>`).join('')) +
-    `<hr style="border:none;border-top:1px solid #FCC;margin:6px 0;">
-     <div style="display:flex;justify-content:space-between;font-size:15px;"><span><strong>TOTAL EGRESOS</strong></span><strong style="color:#DC2626;">${fmt(egTotal)}</strong></div>`;
+    `<div style="display:flex;justify-content:space-between;"><span>💸 Rendimientos a inversionistas (costo financiero)</span><strong>${fmt(rend)}</strong></div>
+     <hr style="border:none;border-top:1px solid #FCC;margin:6px 0;">
+     <div style="display:flex;justify-content:space-between;font-size:15px;"><span><strong>TOTAL EGRESOS</strong></span><strong style="color:#DC2626;">${fmt(egTotal + rend)}</strong></div>`;
 
   document.getElementById('balanceMetaFecha').textContent =
     `Del ${ini.toLocaleDateString('es-MX')} al ${fin.toLocaleDateString('es-MX')}`;
@@ -8512,7 +8525,8 @@ function renderBalanceFinanciero() {
     const egP = GASTOS_DATA.filter(g => {
       const f = parseFechaLocal(g.fecha || g.creado_en); return f >= mIni && f <= mFin;
     }).reduce((s,g)=>s+(parseFloat(g.total)||0),0);
-    ingArr.push(Math.round(inP*100)/100); egArr.push(Math.round(egP*100)/100);
+    const rdP = rendData().filter(p => _enRango(p.fecha || p.creado_en, mIni, mFin)).reduce((s,p)=>s+(parseFloat(p.monto)||0),0);
+    ingArr.push(Math.round(inP*100)/100); egArr.push(Math.round((egP+rdP)*100)/100);
   }
   const ctxBal = document.getElementById('chartBalance');
   if (ctxBal) {
@@ -8602,72 +8616,6 @@ function guardarPagoInv() {
   if (typeof renderBalanceFinanciero === 'function') renderBalanceFinanciero();
   alert('✅ Pago de rendimiento registrado. Se reflejó en Balance Financiero como egreso.');
 }
-
-// ============================================================
-// ACTUALIZAR BALANCE FINANCIERO PARA INCLUIR INVERSIONISTAS
-// ============================================================
-const _origBalance = renderBalanceFinanciero;
-renderBalanceFinanciero = function() {
-  _origBalance();
-  // Sumar pagos a inversionistas del periodo seleccionado
-  const periodo = document.getElementById('balancePeriodo')?.value || 'mesActual';
-  const { ini, fin } = rangoPeriodoBalance(periodo);
-  const pagosInvPeriodo = (typeof PAGOS_INV !== 'undefined' ? PAGOS_INV : []).filter(p => {
-    const f = parseFechaLocal(p.fecha || p.creado_en);
-    return f >= ini && f <= fin;
-  });
-  const totalRendPagado = pagosInvPeriodo.reduce((s,p)=>s+(parseFloat(p.monto)||0),0);
-  if (totalRendPagado === 0) {
-    // Si no hay pagos a inversionistas, igualmente añadir un bloque informativo
-    const cont = document.getElementById('desgloseEgresos');
-    if (cont && !cont.innerHTML.includes('Rendimientos a Inversionistas')) {
-      cont.innerHTML += `<hr style="border:none;border-top:1px solid #FCC;margin:6px 0;">
-        <div style="display:flex;justify-content:space-between;color:#888;"><span>💸 Rendimientos a Inversionistas (Costo Financiero)</span><strong>$0.00</strong></div>`;
-    }
-    return;
-  }
-  const fmt = n => '$'+(n||0).toLocaleString('es-MX',{minimumFractionDigits:2});
-  // Aumentar desglose egresos
-  const cont = document.getElementById('desgloseEgresos');
-  if (cont) {
-    cont.innerHTML += `<hr style="border:none;border-top:1px solid #FCC;margin:6px 0;">
-      <div style="display:flex;justify-content:space-between;background:#FEF3C7;padding:6px 10px;border-radius:4px;">
-        <span><strong>💸 Rendimientos a Inversionistas</strong> (Costo Financiero)</span>
-        <strong style="color:#92400E;">${fmt(totalRendPagado)}</strong>
-      </div>`;
-  }
-  // Actualizar KPIs: aumentar egresos totales y reducir utilidad
-  // Tomamos los valores actuales del DOM y los re-calculamos con la suma extra
-  const kpiHTML = document.getElementById('kpiBalance').innerHTML;
-  // Re-renderizar KPIs con los datos completos (incluyendo rendimientos)
-  const { ini: iniB, fin: finB } = rangoPeriodoBalance(periodo);
-  const pagosCart = movimientosCobranza().filter(p => {
-    const f = parseFechaLocal(p.fecha_pago_real || p.creado_en); return f >= iniB && f <= finB;
-  });
-  const gastosOp = (typeof GASTOS !== 'undefined' ? GASTOS : []).filter(g => {
-    const f = parseFechaLocal(g.fecha || g.creado_en); return f >= iniB && f <= finB;
-  });
-  const ingTotal = pagosCart.reduce((s,p)=>s+(parseFloat(p.pago_total)||0),0);
-  const ingInteres = pagosCart.reduce((s,p)=>s+(parseFloat(p.interes)||0),0);
-  const ingMora = pagosCart.reduce((s,p)=>s+(parseFloat(p.mora)||0),0);
-  const egOperativos = gastosOp.reduce((s,g)=>s+(parseFloat(g.total)||0),0);
-  const egOpSubtotal = gastosOp.reduce((s,g)=>s+(parseFloat(g.subtotal)||0),0);
-  const egTotalCompleto = egOperativos + totalRendPagado;
-  const ingresoOperativo = ingInteres + ingMora + ((typeof interesCapitalizadoReconocido === 'function') ? interesCapitalizadoReconocido(ini, fin) : 0);
-  const utilidad = ingresoOperativo - egOpSubtotal - totalRendPagado; // incluir rendimientos como costo
-  const margen = ingresoOperativo > 0 ? (utilidad / ingresoOperativo * 100) : 0;
-  const flujoNeto = ingTotal - egTotalCompleto;
-  if (typeof kpiCard === 'function') {
-    document.getElementById('kpiBalance').innerHTML = [
-      kpiCard('Ingresos Totales (Caja)', fmt(ingTotal), `${pagosCart.length} pagos cobrados`, 'gold'),
-      kpiCard('Egresos Operativos', fmt(egOperativos), `${gastosOp.length} gastos · sin rendimientos`, ''),
-      kpiCard('Costo Financiero (Rend.)', fmt(totalRendPagado), `${pagosInvPeriodo.length} pagos a inversionistas`, 'red'),
-      kpiCard('Egresos TOTAL', fmt(egTotalCompleto), 'Operativos + Financieros', 'red'),
-      kpiCard('Flujo de Caja Neto', fmt(flujoNeto), flujoNeto >= 0 ? '✅ Positivo' : '⚠️ Negativo', flujoNeto >= 0 ? '' : 'red'),
-      kpiCard('Utilidad Operativa', fmt(utilidad), `Margen ${margen.toFixed(1)}% · interés+mora − gastos − rend.`, utilidad >= 0 ? 'gold' : 'red'),
-    ].join('');
-  }
-};
 
 // Render inicial con investor data
 setTimeout(renderBalanceFinanciero, 400);
@@ -9943,7 +9891,7 @@ if (typeof renderBalanceFinanciero === 'function') {
 // Créditos "activos" (otorgados) + sus pagos + cobranza previa al sistema.
 // La usan: KPIs de capital, Estado de Resultados, Balance Financiero, Balance General y Auditoría.
 // ============================================================
-function creditosBase() { return CARTERA.filter(c => c.activo !== false); }
+function creditosBase() { return CARTERA.filter(cuentaContable); }
 function movimientosCobranza(opts) {
   // Pagos registrados de créditos activos + cuotas cubiertas antes de usar el sistema (pagos_iniciales),
   // fechadas en su fecha programada. Así caja, ingresos e IVA cuadran con el capital pagado de cada crédito.
@@ -10192,7 +10140,8 @@ function calcularEstadoResultados(ini, fin) {
   r.margenFinanciero = r.ingresosFinancieros - r.costoFinanciero;
   r.margenAjustado = r.margenFinanciero - r.estimacionGasto;
   r.utilidadOperativa = r.margenAjustado - r.gastosSubtotal;
-  r.ivaPorPagar = r.ingIVA - r.gastosIVA;
+  r.ivaCapitalizado = interesCapitalizadoReconocido(ini, fin, 'iva');
+  r.ivaPorPagar = r.ingIVA + r.ivaCapitalizado - r.gastosIVA;
   return r;
 }
 function calcularBalanceGeneral() {
@@ -10222,9 +10171,10 @@ function calcularBalanceGeneral() {
   const cobrado = s(movsCaja, 'pago_total');
   const capReest = base.filter(c => (c.interes_capitalizado || 0) > 0).reduce((t, c) => t + c.interes_capitalizado, 0);
   const capReestReconocido = interesCapitalizadoReconocido();
-  const ingresoDiferido = capReest - capReestReconocido;
+  const ivaCapReconocido = interesCapitalizadoReconocido(null, null, 'iva');
+  const ingresoDiferido = capReest - capReestReconocido - ivaCapReconocido;
   const caja = capitalSocial + captacion - capitalPrestado + cobrado - s(gastos, 'total') - s(rend, 'monto');
-  const ivaNeto = s(movs, 'iva') - s(gastos, 'iva');
+  const ivaNeto = s(movs, 'iva') + ivaCapReconocido - s(gastos, 'iva');
   const ivaPorPagar = Math.max(ivaNeto, 0), ivaAFavor = Math.max(-ivaNeto, 0);
   const nif = configContable().base === 'nif';
   const devengadoPorCobrar = nif ? totalDevengadoPorCobrar(hoyISO()) : 0;
@@ -10699,11 +10649,12 @@ function ejecutarReestructura() {
   alert(`✅ Reestructura registrada.\n\n${c.num_credito}: cerrado (sin efectivo).\n${numNuevo}: nuevo crédito por ${fmt$2(nuevo.monto_otorgado)}, cuota ${fmt$2(f0.cuota)} con IVA.`);
 }
 // Intereses capitalizados en reestructuras: ingreso diferido que se reconoce conforme se cobra el capital del crédito nuevo
-function interesCapitalizadoReconocido(ini, fin) {
+// parte: 'interes' (ingreso) o 'iva' (IVA por pagar) de lo capitalizado en una reestructura
+function interesCapitalizadoReconocido(ini, fin, parte) {
   let total = 0;
   creditosBase().filter(c => (c.interes_capitalizado || 0) > 0 && c.monto_otorgado > 0).forEach(c => {
     _pagosDeCredito(c.num_credito).filter(p => !p.no_efectivo && (!ini || _enRango(p.fecha_pago_real || p.creado_en, ini, fin)))
-      .forEach(p => { total += c.interes_capitalizado * Math.min((parseFloat(p.capital) || 0) / c.monto_otorgado, 1); });
+      .forEach(p => { const iva = +c.iva_capitalizado || 0, base = parte === 'iva' ? iva : c.interes_capitalizado - iva; total += base * Math.min((parseFloat(p.capital) || 0) / c.monto_otorgado, 1); });
   });
   return total;
 }
@@ -10743,7 +10694,7 @@ function catalogoClientes() {
       saldo: vivos.reduce((s, c) => s + (c.saldo_insoluto || 0), 0),
       vencido: vivos.reduce((s, c) => s + (c.saldo_vencido || 0), 0),
       maxAtraso: vivos.reduce((m, c) => Math.max(m, c.dias_atraso || 0), 0),
-      colocado: cs.filter(c => c.activo !== false && !c.reestructura_origen).reduce((s, c) => s + (c.monto_otorgado || 0), 0),
+      colocado: cs.filter(c => cuentaContable(c) && !c.reestructura_origen).reduce((s, c) => s + (c.monto_otorgado || 0), 0),
       inconsistente: nombres.length > 1 || claves.length !== 1 || !claves.some(k => /^CLI-\d{4,}$/.test(k)),
     };
   }).sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre, 'es'));
@@ -13663,7 +13614,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
     var K = a.vencidos === 'capitalizar' ? vencido : 0;
     var nuevo = Object.assign({ monto_otorgado: _r2(capital + K), iva_rate: iva }, condiciones(a));
     var esq = finDe(nuevo), f = esq.find(function (p) { return !p.en_gracia; }) || esq[0];
-    return { det: det, capital: capital, vencido: vencido, K: K, nuevo: nuevo, esq: esq, cuota: f.cuota, cuotaSinIva: f.cuota_sin_iva };
+    return { det: det, capital: capital, vencido: vencido, K: K, ivaK: _r2(K - K / (1 + iva)), nuevo: nuevo, esq: esq, cuota: f.cuota, cuotaSinIva: f.cuota_sin_iva };
   }
   function folioUnificado() { var y = new Date().getFullYear(), n = 1; while (CARTERA.some(function (x) { return x.num_credito === 'AX-' + y + '-U' + String(n).padStart(2, '0'); })) n++; return 'AX-' + y + '-U' + String(n).padStart(2, '0'); }
   function base(r) { return r.det.map(function (x) { return x.c; }).filter(function (c) { return c.datos_legales && _esValorReal(c.datos_legales.cliente); }).sort(function (x, y) { return String(y.fecha_otorgamiento).localeCompare(String(x.fecha_otorgamiento)); })[0]; }
@@ -13688,7 +13639,7 @@ document.addEventListener('click', e => { if (e.target.closest && e.target.close
     var c0 = base(r) || r.det[0].c;
     var nuevo = Object.assign({ num_credito: numNuevo, id_cliente: c0.id_cliente, nombre_cliente: c0.nombre_cliente, tipo_credito: c0.tipo_credito || 'Personal', telefono: c0.telefono || '', email: c0.email || '',
       destino: 'Liquidación de los créditos ' + nums.join(', '), fecha_otorgamiento: hoy, plazo_amortizacion: r.nuevo.plazo - r.nuevo.periodo_gracia, activo: true, estado: 'Vigente', pagos_iniciales: 0,
-      reestructura_origen: nums.join(', '), reestructura_raiz: numNuevo, interes_capitalizado: r.K, motivo_reestructura: motivo }, r.nuevo);
+      reestructura_origen: nums.join(', '), reestructura_raiz: numNuevo, interes_capitalizado: r.K, iva_capitalizado: r.ivaK, motivo_reestructura: motivo }, r.nuevo);
     var D = datosContrato(r, numNuevo, nuevo); if (D) nuevo.datos_legales = D;
     nuevo.cuota = r.cuotaSinIva;
     nuevo.tabla_amortizacion = r.esq.map(function (p) { return { n: p.periodo, fecha: p.fecha_programada, saldoIni: p.saldo_inicio, capital: p.capital, interes: p.interes, iva: p.iva, pago: p.cuota, saldoFin: p.saldo_fin, esGracia: p.en_gracia, metodo: nuevo.metodo }; });

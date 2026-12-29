@@ -1506,9 +1506,10 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
           </div>
         </div>
         <div style="background:#EFF6FF; padding:12px 14px; border-radius:10px; margin-bottom:14px; border-left:4px solid #2563EB;">
-          <div style="font-size:12px; font-weight:600; color:#1D4ED8; margin-bottom:8px;">📎 SUBIR COMPROBANTE · La IA lee fecha, monto, banco y referencia</div>
-          <input type="file" id="p_comprobanteArchivo" accept="image/*,application/pdf" style="font-size:12px;">
-          <button type="button" class="btn btn-primary" style="font-size:12px; padding:6px 12px;" onclick="leerComprobante()">🔍 Leer comprobante</button>
+          <div style="font-size:12px; font-weight:600; color:#1D4ED8; margin-bottom:8px;">📎 COMPROBANTES DE PAGO · Puedes subir varios; la IA lee cada uno y suma los montos</div>
+          <input type="file" id="p_comprobanteArchivo" accept="application/pdf,image/jpeg,image/png,image/webp" multiple onchange="compAgregar(this)" style="font-size:12px;">
+          <button type="button" class="btn btn-primary" style="font-size:12px; padding:6px 12px;" onclick="leerComprobante()">🔍 Leer comprobantes</button>
+          <div id="p_compLista" style="font-size:12px; margin-top:8px;"></div>
           <div id="p_comprobanteEstado" style="font-size:12px; margin-top:8px; line-height:1.5;"></div>
         </div>
         <div class="form-row">
@@ -4125,7 +4126,7 @@ function cambiarModoMora() {
 
 function abrirModalPago() {
   if (!axioRequiere('capturar', 'Registrar pagos')) { return; }
-  window.__compMeta = null; window.__waComp = null; { const st = document.getElementById('p_comprobanteEstado'), fi = document.getElementById('p_comprobanteArchivo'); if (st) st.innerHTML = ''; if (fi) fi.value = ''; }
+  window.__compMeta = null; window.__waComp = null; { const st = document.getElementById('p_comprobanteEstado'), fi = document.getElementById('p_comprobanteArchivo'); if (st) st.innerHTML = ''; if (fi) fi.value = ''; window.__compLista = []; compPintar(); }
   const num = document.getElementById('pagoCredito').value;
   if (!num) { alert('Selecciona un crédito primero.'); return; }
   const c = CARTERA.find(x => x.num_credito === num);
@@ -4199,32 +4200,122 @@ window.__compMeta = null;
 function _archivoABase64(f) {
   return new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
 }
+window.__compLista = [];
+const _compM = n => '$' + Number(n || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function _compValido(f) {
+  if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(f.type)) return 'usa PDF, JPG, PNG o WEBP';
+  return f.size > 8 * 1024 * 1024 ? 'pesa más de 8 MB' : '';
+}
+function compAgregar(inp) {
+  const malos = [];
+  [...inp.files].forEach(f => {
+    const m = _compValido(f);
+    if (m) malos.push(f.name + ': ' + m);
+    else if (!window.__compLista.some(x => x.file && x.file.name === f.name && x.file.size === f.size)) window.__compLista.push({ file: f, nombre: f.name, d: null });
+  });
+  inp.value = '';
+  if (malos.length) alert('No se agregaron:\n' + malos.join('\n'));
+  compPintar();
+}
+function compQuitar(i) { window.__compLista.splice(i, 1); compPintar(); if (window.__compLista.some(x => x.d)) compAplicar(); else { window.__compMeta = null; document.getElementById('p_comprobanteEstado').innerHTML = ''; } }
+function compPintar() {
+  const el = document.getElementById('p_compLista'); if (!el) return;
+  el.innerHTML = window.__compLista.map((x, i) => `<div style="display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-bottom:1px solid #DBEAFE;"><span>${i + 1}. ${_escH(x.nombre)}${x.d ? ` — <strong>${x.d.monto != null ? _compM(x.d.monto) : 'sin monto'}</strong> · ${_escH(x.d.fecha || 'sin fecha')}` : ' — sin leer'}</span><button type="button" class="row-action" title="Quitar" onclick="compQuitar(${i})">✕</button></div>`).join('');
+}
+function compAplicar() {
+  const leidos = window.__compLista.filter(x => x.d).map(x => x.d);
+  if (!leidos.length) return;
+  const junta = k => [...new Set(leidos.map(d => d[k]).filter(Boolean))].join(', ');
+  const fechas = leidos.map(d => d.fecha).filter(Boolean).sort();
+  const total = _r2(leidos.reduce((t, d) => t + (Number(d.monto) || 0), 0));
+  const claves = leidos.map(d => d.clave_rastreo || d.folio).filter(Boolean);
+  const adv = leidos.flatMap(d => d.advertencias || []);
+  const sinMonto = window.__compLista.filter(x => !x.d || x.d.monto == null).length;
+  if (sinMonto) adv.push(sinMonto + ' comprobante(s) sin monto leído: no están en la suma. Ajusta el monto a mano.');
+  if (new Set(claves).size < claves.length) adv.push('Hay comprobantes con la misma clave o folio: revisa que no esté repetido.');
+  if (new Set(fechas).size > 1) adv.push('Son de fechas distintas; se toma la más reciente. Si hay mora, conviene registrarlos como pagos separados.');
+  const usada = claves.find(k => String(k).length >= 6 && PAGOS.some(p => !p.cancelado && String(p.referencia || '').includes(k)));
+  if (usada) adv.push('La clave ' + usada + ' ya aparece en otro pago registrado.');
+  window.__compMeta = { banco_emisor: junta('banco_emisor'), ordenante: junta('ordenante'), hora: leidos.length === 1 ? leidos[0].hora : '', folio: junta('folio'), clave_rastreo: junta('clave_rastreo'), banco_receptor: junta('banco_receptor'), cuenta_destino: junta('cuenta_destino'), advertencias: adv };
+  const set = (id, v) => { const el = document.getElementById(id); if (el && v != null && v !== '') { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); } };
+  set('p_fechaPago', fechas[fechas.length - 1]); set('p_montoRecibido', total > 0 ? total.toFixed(2) : null);
+  const fp = document.getElementById('p_formaPago'), op = [...fp.options].find(o => o.text === leidos[0].forma_pago); if (op) fp.value = op.value;
+  set('p_referencia', claves.join(', '));
+  const nota = leidos.map((d, i) => [(leidos.length > 1 ? 'Transferencia ' + (i + 1) : ''), d.monto != null && leidos.length > 1 && _compM(d.monto), d.banco_emisor && ('Banco: ' + d.banco_emisor), d.ordenante && ('Ordenante: ' + d.ordenante), d.hora && ('Hora: ' + d.hora), d.beneficiario && ('Beneficiario: ' + d.beneficiario), d.concepto && ('Concepto: ' + d.concepto)].filter(Boolean).join(' · ')).filter(Boolean).join(' | ');
+  const nt = document.getElementById('p_notas'); if (nt && nota && (!nt.value || nt.value === window.__compNota)) { nt.value = nota; window.__compNota = nota; }
+  document.getElementById('p_comprobanteEstado').innerHTML = `✅ <strong>${leidos.length} comprobante(s) leídos · Suma ${_compM(total)}</strong> — revisa antes de guardar.` + (adv.length ? '<ul style="margin:4px 0 0 16px; color:#B45309;">' + adv.map(x => '<li>' + _escH(x) + '</li>').join('') + '</ul>' : '');
+}
+async function _compLeerUno(f) {
+  const data = await _archivoABase64(f);
+  const r = await window.__axioSb.functions.invoke('axio-leer-comprobante', { body: { mime: f.type, data } });
+  if (r.error) { let m = r.error.message || 'Error'; try { const j = await r.error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
+  const d = (r.data || {}).datos;
+  if (!d) throw new Error((r.data || {}).error || 'Sin datos');
+  return d;
+}
 async function leerComprobante() {
-  const inp = document.getElementById('p_comprobanteArchivo'), st = document.getElementById('p_comprobanteEstado');
-  const f = inp && inp.files && inp.files[0];
-  if (!f) { st.innerHTML = '⚠️ Elige primero una imagen o PDF.'; return; }
-  if (f.size > 9 * 1024 * 1024) { st.innerHTML = '⚠️ El archivo pesa más de 9 MB.'; return; }
+  const st = document.getElementById('p_comprobanteEstado'), lista = window.__compLista;
+  if (!lista.length) { st.innerHTML = '⚠️ Elige primero una o varias imágenes o PDF.'; return; }
   if (!window.__axioSb) { st.innerHTML = '⚠️ Esta función requiere estar conectado a la nube (sesión iniciada).'; return; }
-  st.innerHTML = '⏳ Leyendo comprobante…';
-  try {
-    const data = await _archivoABase64(f);
-    const r = await window.__axioSb.functions.invoke('axio-leer-comprobante', { body: { mime: f.type || 'image/jpeg', data } });
-    if (r.error) { let m = r.error.message || 'Error'; try { const j = await r.error.context.json(); m = j.error || m; } catch (e) {} throw new Error(m); }
-    const d = (r.data || {}).datos;
-    if (!d) throw new Error((r.data || {}).error || 'Sin datos');
-    window.__compMeta = d;
-    const set = (id, v) => { const el = document.getElementById(id); if (el && v != null && v !== '') { el.value = v; el.dispatchEvent(new Event('input')); el.dispatchEvent(new Event('change')); } };
-    set('p_fechaPago', d.fecha); set('p_montoRecibido', d.monto != null ? Number(d.monto).toFixed(2) : null);
-    const fp = document.getElementById('p_formaPago');
-    if (fp && d.forma_pago) { const op = [...fp.options].find(o => o.text === d.forma_pago); if (op) fp.value = op.value; }
-    set('p_referencia', d.clave_rastreo || d.folio);
-    const nota = [d.banco_emisor && ('Banco: ' + d.banco_emisor), d.ordenante && ('Ordenante: ' + d.ordenante), d.hora && ('Hora: ' + d.hora), d.beneficiario && ('Beneficiario: ' + d.beneficiario), d.concepto && ('Concepto: ' + d.concepto)].filter(Boolean).join(' · ');
-    const nt = document.getElementById('p_notas'); if (nt && nota && !nt.value) nt.value = nota;
-    const adv = (d.advertencias || []).map(x => '<li>' + _escH(x) + '</li>').join('');
-    st.innerHTML = '✅ <strong>Datos leídos — revísalos antes de guardar:</strong><br>Fecha ' + _escH(d.fecha || '—') + ' ' + _escH(d.hora || '') + ' · Monto <strong>' + _escH(d.monto != null ? '$' + Number(d.monto).toLocaleString('es-MX', { minimumFractionDigits: 2 }) : '—') + '</strong> · ' + _escH(d.banco_emisor || '—') + ' ' + _escH(d.ordenante || '') + '<br>Clave de rastreo: ' + _escH(d.clave_rastreo || '—') + ' · Folio: ' + _escH(d.folio || '—') + (adv ? '<ul style="margin:4px 0 0 16px; color:#B45309;">' + adv + '</ul>' : '');
-  } catch (e) {
-    st.innerHTML = '❌ No se pudo leer: ' + _escH(e.message || e);
+  const errores = [];
+  for (const x of lista.filter(y => !y.d && y.file)) {
+    st.innerHTML = '⏳ Leyendo ' + _escH(x.nombre) + '…';
+    try { x.d = await _compLeerUno(x.file); } catch (e) { errores.push(x.nombre + ': ' + (e.message || e)); }
+    if (lista !== window.__compLista) return;
+    compPintar();
   }
+  st.innerHTML = ''; compAplicar();
+  if (errores.length) st.innerHTML += '<div style="color:#B91C1C;">❌ No se pudo leer: ' + errores.map(_escH).join('<br>') + '</div>';
+}
+// Guarda los archivos en la nube y los liga al pago
+async function compSubir(pago, lista) {
+  const carpeta = 'pagos/' + String(pago.num_credito).replace(/[^A-Za-z0-9_-]/g, '_') + '/' + Date.now();
+  const nuevos = lista.map((x, i) => {
+    const d = x.d || {}, ext = !x.file ? '' : x.file.type === 'application/pdf' ? 'pdf' : x.file.type.split('/')[1];
+    return { file: x.file, ref: { bucket: x.file ? 'axio-anexos' : x.bucket, path: x.file ? `${carpeta}/${i + 1}.${ext}` : x.path, nombre: x.nombre, monto: d.monto != null ? Number(d.monto) : null, fecha: d.fecha || null, clave: d.clave_rastreo || d.folio || null, banco: d.banco_emisor || null } };
+  });
+  const fallos = [];
+  for (const n of nuevos) {
+    if (!n.file) continue;
+    try {
+      const r = await window.__axioSb.storage.from('axio-anexos').upload(n.ref.path, n.file, { contentType: n.file.type });
+      if (r.error) throw r.error;
+    } catch (e) { fallos.push(n.ref.nombre); n.fallo = true; }
+  }
+  // La sincronización puede haber reemplazado el objeto mientras subía
+  const actual = PAGOS.find(p => p === pago) || PAGOS.find(p => p.creado_en === pago.creado_en && p.num_credito === pago.num_credito) || pago;
+  actual.comprobantes = (actual.comprobantes || []).concat(nuevos.filter(n => !n.fallo).map(n => n.ref));
+  guardarPagos(); renderPagos();
+  if (fallos.length) alert('El pago quedó registrado, pero no se pudieron guardar estos comprobantes:\n' + fallos.join('\n') + '\n\nAdjúntalos con el botón 📎 en la lista de pagos.');
+  return actual;
+}
+// Ver o agregar comprobantes de un pago ya registrado (no cambia importes)
+function compVer(idPago) {
+  const p = PAGOS.find(x => x.id_pago === idPago); if (!p) return;
+  let m = document.getElementById('modalComp');
+  if (!m) { m = document.createElement('div'); m.id = 'modalComp'; m.className = 'modal-overlay'; document.body.appendChild(m); }
+  const l = p.comprobantes || [];
+  m.innerHTML = `<div class="modal-card" style="max-width:560px; width:96%;"><div class="modal-header"><h3>📎 Comprobantes ${_escH(p.id_pago)}</h3><button class="modal-close" onclick="document.getElementById('modalComp').classList.remove('show')">&times;</button></div><div class="modal-body">
+    <div style="margin-bottom:10px;">Pago registrado: <strong>${_compM(p.pago_total)}</strong></div>
+    ${l.length ? l.map((c, i) => `<div style="display:flex; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid #E2E8F0; font-size:13px;"><span>${i + 1}. ${_escH(c.nombre)}${c.monto != null ? ' — <strong>' + _compM(c.monto) + '</strong>' : ''}${c.fecha ? ' · ' + _escH(c.fecha) : ''}</span><button class="btn" data-i="${i}">Ver</button></div>`).join('') : '<div style="color:#666;">Este pago aún no tiene comprobantes guardados.</div>'}
+    ${axioPuede('capturar') ? '<div style="margin-top:12px; font-size:12px;">Agregar archivos (no cambia los importes):<br><input type="file" id="compMas" accept="application/pdf,image/jpeg,image/png,image/webp" multiple></div>' : ''}
+    </div></div>`;
+  m.querySelectorAll('button[data-i]').forEach(b => b.onclick = async () => {
+    const c = l[+b.dataset.i], w = window.open('', '_blank');
+    const r = await window.__axioSb.storage.from(c.bucket).createSignedUrl(c.path, 120);
+    if (r.error) { if (w) w.close(); alert('No se pudo abrir el archivo: ' + r.error.message); return; }
+    if (w) w.location = r.data.signedUrl; else window.location.assign(r.data.signedUrl);
+  });
+  const mas = m.querySelector('#compMas');
+  if (mas) mas.onchange = async () => {
+    const todos = [...mas.files], buenos = todos.filter(f => !_compValido(f));
+    if (buenos.length < todos.length) alert('Algunos archivos no se agregaron: usa PDF, JPG, PNG o WEBP de hasta 8 MB.');
+    if (!buenos.length || !window.__axioSb) return;
+    mas.disabled = true;
+    const actual = await compSubir(p, buenos.map(f => ({ file: f, nombre: f.name })));
+    compVer(actual.id_pago);
+  };
+  m.classList.add('show');
 }
 function guardarPagoYRecibo() {
   if (!axioRequiere('capturar', 'Registrar pagos')) { return; }
@@ -4263,6 +4354,12 @@ function guardarPagoYRecibo() {
   const filaG = esqG[(proxPeriodo || 1) - 1] || {};
   const esGracia = !!filaG.en_gracia;
 
+  const adjuntos = (window.__compLista || []).slice();
+  const montos = adjuntos.map(x => x.d && x.d.monto).filter(v => v != null);
+  if (adjuntos.length > 1 && montos.length === adjuntos.length) {
+    const suma = _r2(montos.reduce((t, v) => t + Number(v), 0));
+    if (Math.abs(suma - total) > 0.01 && !confirm(`Los comprobantes suman ${fmt$2(suma)} y el pago es por ${fmt$2(total)}. ¿Continuar?`)) return;
+  }
   // Crear el pago (con datos previos al recálculo)
   const idPago = nuevoIdPago(num);
   const pago = {
@@ -4299,6 +4396,8 @@ function guardarPagoYRecibo() {
   }
   PAGOS.push(pago);
   guardarPagos();
+  window.__compLista = [];
+  if (adjuntos.length && window.__axioSb) compSubir(pago, adjuntos);
   if (window.__waComp) { const w = window.__waComp; window.__waComp = null; if (w.num === num) waMarcarComprobante(w.id, 'aprobado'); }
 
   // Recalcular crédito desde TODOS sus abonos (fuente de verdad)
@@ -4595,6 +4694,7 @@ function renderPagos() {
         <td class="num">${fmt$2(p.saldo_insoluto)}</td>
         <td>
           <button class="row-action" title="Reimprimir recibo" onclick="reimprimirRecibo('${p.id_pago}')">📄</button>
+          <button class="row-action" title="Comprobantes de este pago" onclick="compVer('${p.id_pago}')">📎${(p.comprobantes || []).length || ''}</button>
           ${canc ? '' : `<button class="row-action danger" title="Cancelar pago (queda registrado con motivo)" onclick="eliminarPago('${p.id_pago}')">🚫</button>`}
         </td>
       </tr>`; }).join('');
@@ -13508,6 +13608,7 @@ function waRegistrar(id) {
   const fp = document.getElementById('p_formaPago'); const op = [...fp.options].find(o => o.text === d.forma_pago); if (op) fp.value = op.value;
   set('p_referencia', d.clave_rastreo || d.folio);
   window.__compMeta = d; window.__waComp = { id, num };
+  if (x.archivo_path) { window.__compLista = [{ bucket: 'axio-comprobantes', path: x.archivo_path, nombre: 'Comprobante de WhatsApp', d }]; compPintar(); }
 }
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.tab[data-panel="whatsapp"]')) waCargar(); });
 </script>
